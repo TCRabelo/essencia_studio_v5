@@ -1,21 +1,11 @@
-# React + TypeScript + Vite
+# Essência Studio — V5.3.3
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Snapshot do gerador em produção, recuperado da Vercel. O aplicativo é autocontido em `index.html` (HTML, CSS, JavaScript e imagens incorporadas).
 
-While this project uses React, Vite supports many popular JS frameworks. [See all the supported frameworks](https://vitejs.dev/guide/#scaffolding-your-first-vite-project).
+## Executar
 
-## Deploy Your Own
+Abra `index.html` em um navegador moderno ou sirva o arquivo com um servidor estático. Não é necessário compilar com Vite.
 
-Deploy your own Vite project with Vercel.
+Produção: https://essencia-studio-game4u.vercel.app
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/vercel/examples/tree/main/framework-boilerplates/vite-react&template=vite-react)
-
-_Live Example: https://vite-react-example.vercel.app_
-
-### Deploying From Your Terminal
-
-You can deploy your new Vite project with a single command from your terminal using [Vercel CLI](https://vercel.com/download):
-
-```shell
-$ vercel
-```
+Não versione CSVs de clientes. Os quatro ajustes visuais posteriores à V5.3.3 ainda não estão incluídos.
