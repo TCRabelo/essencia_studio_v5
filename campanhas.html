@@ -8,7 +8,7 @@
 <label for=shop>Loja da prévia</label><select id=shop></select>
 <label for=prize>Pix do Chefe · prêmio do dia</label><input id=prize placeholder="Ex. R$ 50">
 <label for=targets>Código da loja, meta e boleto médio atual</label><textarea id=targets rows=3 placeholder="20318;240,00;237,50"></textarea><p>Uma linha por loja. Confira o boleto médio ponderado pela quantidade de boletos ou informe o valor oficial. A planilha de metas segue o vínculo de Partage com Gilberto do Studio.</p>
-<label for=people>Código, nome, boleto médio e itens por boleto</label><textarea id=people rows=6 placeholder="20318;Maria Silva;245,50;3,1"></textarea><p>Use ponto e vírgula ou cole do Excel. Boletos médios zerados ficam fora do ranking. Atingir a meta dá destaque. O Pix exige superar a meta, sem empate na liderança.</p></div>
+<label for=people>Código, nome, boleto médio e itens por boleto (5ª coluna opcional de GMV)</label><textarea id=people rows=6 placeholder="20318;Maria Silva;245,50;3,1"></textarea><p>Use ponto e vírgula ou cole do Excel. O ranking exclui boletos médios zerados e GMV não positivo quando informado. Atingir a meta dá destaque. O Pix exige superar a meta, sem empate na liderança.</p></div>
 <p>Use 23.000 ou 23.000,00 para vinte e três mil reais. Para NPS e itens por boleto, o ponto ou a vírgula separa os decimais.</p><div id=other></div><button id=demo class=alt>Carregar exemplo fictício</button><p id=error role=alert></p><button id=png>Baixar PNG</button><button id=zip class=alt>Baixar todas as lojas em ZIP</button>
 <p>Os dados ficam nesta aba e são descartados ao fechar. Os exemplos geram artes marcadas para teste.</p></section><aside><canvas width=1080 height=1350 id=card></canvas></aside></main>
 <script>
@@ -70,13 +70,15 @@ $('resetSales').onclick=()=>{
 function sales(){
  check(!imports.size,[...imports.values()].map(x=>x.message).join(' '))
  check(val('prize'),'Informe o Pix do Chefe.')
- let data=rows('people',4).map(([code,name,v,ip])=>{
+ let data=rows('people',[4,5]).map(([code,name,v,ip,gmv])=>{
+ let eligible=gmv===undefined||number(gmv)>0
+ check(gmv===undefined||Number.isFinite(number(gmv)),'Confira o GMV de '+name+'.')
  check(name,'Nome ausente.');let n=titleCaseName(name).split(' ')
- return {code,name:n.length>1?n[0]+' '+n.at(-1):n[0],v:num(v),ip:num(ip,false,true)}})
+ return {code,eligible,name:n.length>1?n[0]+' '+n.at(-1):n[0],v:num(v),ip:num(ip,false,true)}})
  let goals=rows('targets',3)
  check(data.every(r=>goals.some(g=>g[0]===r.code)),'Falta uma loja no quadro de metas.')
  return goals.map(([code,g,b])=>{
- let target=num(g),avg=num(b),all=data.filter(r=>r.code===code),a=all.filter(r=>r.v>0).sort((x,y)=>y.v-x.v)
+ let target=num(g),avg=num(b),all=data.filter(r=>r.code===code),a=all.filter(r=>r.v>0&&r.eligible).sort((x,y)=>y.v-x.v)
  check(target>0&&all.length,'Confira meta e consultoras de '+code)
  let top=a[0],tie=top&&a[1]?.v===top.v,win=top&&top.v>target
  let status=m===0?(tie&&top.v>=target?'Empate na liderança':top?.v>=target?'TOP 1  •  '+top.name:'Em busca da meta'):(win?(tie?'Empate • aguarde a validação':'Pix do Chefe  •  '+top.name):'Sem premiada hoje')
@@ -258,7 +260,16 @@ for(let id of ['csv','goals'])$(id).onchange=async()=>{
  for(let row of splitCSV(source,';'))for(let cell of row){let match=cell.match(/^(\d+)\s*-\s*(.+)$/);if(match&&stores.has(match[1]))aliases[match[1]]=match[2]}
  let col=key=>headers.findIndex(x=>safeKey(x)===key),b=col('gmv-boleto medio'),i=col('gmv-itens por boleto'),q=col('gmv-qtd de boletos')
  check(b>=0&&i>=0&&records.length,'Confira as colunas GMV-Boleto médio e GMV-Itens por boleto.')
- let people=records.map(r=>[r.code,r.name,num(r.row[b]),num(r.row[i],false,true)].join(';')).join('\n')
+ let gm=col('gmv-gmv')
+ let people=records.map(r=>{
+ let values=[r.code,r.name,num(r.row[b]),num(r.row[i],false,true)]
+ if(gm>=0){
+ let amount=number(r.row[gm])
+ check(Number.isFinite(amount),'GMV inválido para '+r.name+'.')
+ values.push(amount)
+ }
+ return values.join(';')
+ }).join('\n')
  let targets=[...stores.keys()].map(k=>{
  let sum=0,n=0
  if(q>=0)for(let r of records.filter(r=>r.code===k)){let w=num(r.row[q],true);sum+=num(r.row[b])*w;n+=w}
