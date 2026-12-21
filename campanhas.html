@@ -1,0 +1,309 @@
+<!doctype html><html lang="pt-BR"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Essência Studio • Dezembro</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f1eb;color:#38242a;font:15px/1.5 system-ui}header{background:#540e26;color:#fff6e5;padding:20px 5%;font:28px Georgia}small{display:block;font:600 11px system-ui;letter-spacing:2px;color:#eac58b;margin-bottom:6px}main{display:grid;grid-template-columns:minmax(340px,470px) 1fr;gap:28px;max-width:1300px;margin:24px auto;padding:0 4%}section{background:white;padding:22px;border-radius:16px;align-self:start}aside{text-align:center;position:sticky;top:12px;align-self:start}canvas{max-width:100%;max-height:83vh;box-shadow:0 8px 28px #3a162533;border-radius:8px}input,select,textarea,button{width:100%;border:1px solid #d8cec9;padding:10px;border-radius:8px;font:inherit;background:white;color:inherit}textarea{font:14px/1.6 monospace;resize:vertical}button{cursor:pointer;background:#67102e;color:white;font-weight:600;margin-top:10px}button:disabled{opacity:.45}button.alt{background:#f7efe9;color:#65132c}label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}p{font-size:14px;color:#705c62}h3{color:#67102e;margin:20px 0 4px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}#error,#notice{color:#a12632;font-weight:600}#mode{font-weight:bold;color:#67102e} @media(max-width:780px){main{display:block}aside{margin-top:20px;position:static}}
+</style><header><small>GRUPO ESSÊNCIA　 /　 DEZ 2026</small>Essência Studio</header>
+<main><section><select id="mode" aria-label="Comunicação"><option>01　Parcial individual</option><option>01　Resultado final</option><option>02　CVI · Comercial por setor</option><option>02　CVI · Grande Diamante</option><option>02　CVI · Desafios do time</option><option>03　Gestores · Lojas D−1</option></select>
+<div class=pair><div><label for=day>Data dos dados</label><input type=date id=day></div><div><label for=hour>Hora de referência</label><input type=time id=hour></div></div>
+<div id=sales><h3>Grupo de cada loja</h3><button class=alt id=copyClassic hidden>Usar arquivos do Studio clássico</button><label for=csv>Gerencial de Vendas · CSV</label><input id=csv type=file accept=".csv"><label for=goals>Metas planejadas · CSV opcional</label><input type=file id=goals accept=".csv"><p id=notice role=alert></p><button class=alt id=resetSales>Limpar dados de vendas e metas</button>
+<label for=shop>Loja da prévia</label><select id=shop></select>
+<label for=prize>Pix do Chefe · prêmio do dia</label><input id=prize placeholder="Ex. R$ 50">
+<label for=targets>Código da loja, meta e boleto médio atual</label><textarea id=targets rows=3 placeholder="20318;240,00;237,50"></textarea><p>Uma linha por loja. Confira o boleto médio ponderado pela quantidade de boletos ou informe o valor oficial. A planilha de metas segue o vínculo de Partage com Gilberto do Studio.</p>
+<label for=people>Código, nome, boleto médio e itens por boleto (5ª coluna opcional de GMV)</label><textarea id=people rows=6 placeholder="20318;Maria Silva;245,50;3,1"></textarea><p>Use ponto e vírgula ou cole do Excel. O ranking exclui boletos médios zerados e GMV não positivo quando informado. Atingir a meta dá destaque. O Pix exige superar a meta, sem empate na liderança.</p></div>
+<p>Use 23.000 ou 23.000,00 para vinte e três mil reais. Para NPS e itens por boleto, o ponto ou a vírgula separa os decimais.</p><div id=other></div><button id=demo class=alt>Carregar exemplo fictício</button><p id=error role=alert></p><button id=png>Baixar PNG</button><button id=zip class=alt>Baixar todas as lojas em ZIP</button>
+<p>Os dados ficam nesta aba e são descartados ao fechar. Os exemplos geram artes marcadas para teste.</p></section><aside><canvas width=1080 height=1350 id=card></canvas></aside></main>
+<script>
+const STORE_PRESETS={'4000':'Essência','20318':'Bella','21529':'Aero','21878':'Candanga','21880':'Qi 23','22019':'Riacho Mall','22020':'Espaço 11','23245':'Gilberto e Quiosque Gilberto','24280':'Venâncio','24826':'Partage Lago Sul'};
+const PARTAGE_STORE_KEY=safeKey('Partage Lago Sul');
+const GOAL_HEADERS={'aero':'Aero','bella':'Bella','candanga':'Candanga','espaco 11':'Espaço 11','essencia':'Essência','essencia (4000)':'Essência','gilberto':'Gilberto e Quiosque Gilberto','quiosque':'Gilberto e Quiosque Gilberto','qi 23':'Qi 23','riacho mall':'Riacho Mall','venancio':'Venâncio','partage':'Partage Lago Sul','partage lago sul':'Partage Lago Sul'};
+function number(s,decimalOnly=false){
+ let v=String(s??'').trim().replace(/^R\$\s*/,'').replace(/%$/,'').trim()
+ if(!decimalOnly&&/^-?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(v))v=v.replaceAll('.','')
+ if(!(decimalOnly?/^-?\d+([.,]\d{1,6})?$/:/^-?\d+([.,]\d{1,2})?$/).test(v))return NaN
+ const n=Number(v.replace(',','.'))
+ return Math.abs(n)<=1e12?n:NaN
+}
+function safeKey(t){return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
+function splitCSV(source,delimiter=';'){source=source.replace(/^\uFEFF/,'');let rows=[],row=[],cell='',q=false;for(let i=0;i<source.length;i++){let c=source[i];if(q){if(c==='\"'){if(source[i+1]==='\"'){cell+='\"';i++}else q=false}else cell+=c}else if(c==='\"'&&cell===''){q=true}else if(c===delimiter){row.push(cell);cell=''}else if(c==='\n' || c==='\r'){if(c==='\r'&&source[i+1]==='\n')i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell=''}else cell+=c}row.push(cell);if(row.some(v=>v.trim()))rows.push(row);return rows}
+function titleCaseName(value){const particles=new Set(['de','da','do','dos','das','e']);return String(value||'').replace(/\s+/g,' ').trim().split(' ').filter(Boolean).map((word,index)=>{let lower=word.toLocaleLowerCase('pt-BR');if(index>0&&particles.has(lower))return lower;return lower.split('-').map(part=>part?part.charAt(0).toLocaleUpperCase('pt-BR')+part.slice(1):part).join('-')}).join(' ')}
+function parseCSV(source){let rows=splitCSV(source,';');if(rows[0]&&rows[0].length===1)rows=splitCSV(source,',');let headers=rows.shift().map(x=>x.trim());let storeI=headers.findIndex(x=>safeKey(x)==='listar por lojas'), personI=headers.findIndex(x=>safeKey(x)==='quebrar por consultor');if(storeI<0||personI<0)throw Error('Não encontrei as colunas principais do CSV.');let records=[], stores=new Map(), skipped=0, seen=new Set();for(let i=0;i<rows.length;i++){let r=rows[i];if(r.length!==headers.length)throw Error('Linha '+(i+2)+' com colunas inconsistentes.');let store=(r[storeI]||'').trim(), person=(r[personI]||'').trim();if(!store||!person||/^total|^subtotal/i.test(store)||/^total|^subtotal/i.test(person)||safeKey(person)==='sem identificacao'){skipped++;continue}let sm=store.match(/^(\d+)\s*-\s*(.+)$/), pm=person.match(/^(\d+)\s*-\s*(.+)$/);if(!sm||!pm)throw Error('Código inválido na linha '+(i+2));let code=sm[1], key=code+'|'+pm[1];if(seen.has(key))throw Error('Registro duplicado encontrado no CSV.');seen.add(key);stores.set(code,STORE_PRESETS[code]||('Loja '+code));records.push({code,name:titleCaseName(pm[2]),row:r})}let metrics=headers.map((name,i)=>({name,i,count:records.filter(rec=>Number.isFinite(number(rec.row[i]||''))).length})).filter(c=>c.i!==storeI&&c.i!==personI&&c.count>0);return {headers,records,stores,metrics,skipped}}
+function parseGoalsCSV(source){let rows=splitCSV(source,',');let headerIndex=rows.findIndex(r=>safeKey(r[0]||'')==='data'&&r.some(c=>/meta/i.test(String(c||''))));if(headerIndex<0){rows=splitCSV(source,';');headerIndex=rows.findIndex(r=>safeKey(r[0]||'')==='data'&&r.some(c=>/meta/i.test(String(c||''))))}if(headerIndex<0)throw Error('Não encontrei a linha de datas e metas planejadas. Use a planilha com a coluna Data e as metas de cada loja.');let cols=[];rows[headerIndex].forEach((cell,i)=>{if(i<2)return;let key=safeKey(String(cell||'').replace(/\s+/g,' '));if(!key||/atingido/.test(key)||!/\bmeta\b/.test(key))return;let store=GOAL_HEADERS[key.replace(/\s*meta$/,'').trim()];if(store)cols.push({i,store})});if(!cols.length)throw Error('Não encontrei colunas de meta planejada.');let dates={},conflicts=0;for(let r of rows.slice(headerIndex+1)){let m=String(r[0]||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m)continue;let iso=m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'),day={};for(let col of cols){let v=number(r[col.i]||'');if(!Number.isFinite(v)||v<=0)continue;let sk=safeKey(col.store);if(day[sk]==null)day[sk]=v;else if(Math.abs(day[sk]-v)>0.009)conflicts++}alignPartageGoalWithGilberto(day);if(Object.keys(day).length)dates[iso]=day}if(!Object.keys(dates).length)throw Error('A planilha não tem metas planejadas com data.');return {dates,conflicts}}
+function isPartageStoreKey(k){return k===PARTAGE_STORE_KEY||/^partage/.test(k)}
+function gilbertoGoalKey(bag){if(!bag)return null;for(const k of Object.keys(bag))if(/gilberto|quiosque/.test(k)&&!/partage/.test(k))return k;return null}
+function alignPartageGoalWithGilberto(day){const g=gilbertoGoalKey(day);if(g==null||day[g]==null)return;const v=day[g];for(const k of Object.keys(day))if(isPartageStoreKey(k))day[k]=v;if(day[PARTAGE_STORE_KEY]==null)day[PARTAGE_STORE_KEY]=v}
+function crc32(bytes){let c=0xffffffff;for(let b of bytes){c^=b;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0}
+function zipFiles(files){let parts=[],central=[],offset=0,total=0;for(const f of files){let name=new TextEncoder().encode(f.name),bytes=f.bytes,crc=crc32(bytes),head=new Uint8Array(30+name.length),v=new DataView(head.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint32(14,crc,true);v.setUint32(18,bytes.length,true);v.setUint32(22,bytes.length,true);v.setUint16(26,name.length,true);head.set(name,30);parts.push(head,bytes);let cd=new Uint8Array(46+name.length),d=new DataView(cd.buffer);d.setUint32(0,0x02014b50,true);d.setUint16(4,20,true);d.setUint16(6,20,true);d.setUint16(8,0x800,true);d.setUint32(16,crc,true);d.setUint32(20,bytes.length,true);d.setUint32(24,bytes.length,true);d.setUint16(28,name.length,true);d.setUint32(42,offset,true);cd.set(name,46);central.push(cd);offset+=head.length+bytes.length;total+=cd.length}let end=new Uint8Array(22),e=new DataView(end.buffer);e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,total,true);e.setUint32(16,offset,true);return new Blob([...parts,...central,end],{type:'application/zip'})}
+async function readSpreadsheetText(file){let bytes=new Uint8Array(await file.arrayBuffer());if(bytes[0]===0xEF&&bytes[1]===0xBB&&bytes[2]===0xBF)bytes=bytes.subarray(3);try{return new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch(e){return new TextDecoder('windows-1252').decode(bytes)}}
+
+
+const $=id=>document.getElementById(id), C=$('card'), c=C.getContext('2d'), val=id=>$(id).value.trim()
+const money=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}),fmt=n=>n.toLocaleString('pt-BR',{maximumFractionDigits:2})
+const now=new Date(), iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
+$('day').value=iso(now); $('hour').value=now.toTimeString().slice(0,5)
+let aliases={}, mockBackup=new Map(),m=0, examples=new Set(), plan, batches=[], defs=[
+['Comercial por setor','Setor, itens, revendedores e faturamento','Norte;350;48;12.300,50\nSul;315;39;10.200,00','Cole as quatro colunas da VDI na ordem acima, sem cabeçalho. Não some revendedores de setores distintos.'],
+['Rumo ao Grande Diamante','Categoria, meta e realizado','Cabelo;500;467\nMake;400;410\nMultimarcas;600;524','Até 27/12/2026. Se você só tiver o saldo, use Categoria;faltam.'],
+['Desafios do time','Nome, pedidos perfeitos, receita de criação e ativos','Luana;6;21000;54\nDione;3;15000;42\nOneide;5;17500;38','Use a apuração individual validada. Informe o total coletivo de ativos únicos em separado. A VDI por setor não fornece estes indicadores.'],
+['Game dos gestores','Loja, NPS, vendas, boletos, IPB bruto, resgates com compra e resgates totais','Aero;87;28910;100;3,2;8;100\nBella;84;26200;100;3;15;100','Use acumulados da rodada até a data dos dados (D−1). Ding Bell de 21 a 26/12 e Tintin de 28/12 a 02/01. Use Gilberto e Quiosque em linhas distintas, com a referência de conversão do PDV 23245.']
+]
+$('other').innerHTML=defs.map(([t,l,x,h],i)=>'<div id="box'+i+'"><h3>'+t+'</h3><p>'+h+'</p><label for="in'+i+'">'+l+'</label><textarea rows="6" id="in'+i+'" placeholder="'+x.split('\n')[0]+'"></textarea>'+(i===2?'<label for="active">Ativos únicos do time</label><input id=active>':'')+(i===3?'<label for="unit">Loja da prévia</label><select id=unit></select>':'')+'<p>Uma linha por registro, separada por ponto e vírgula ou tabulação.</p></div>').join('')
+const check=(ok,msg)=>{if(!ok)throw Error(msg)}
+function num(x,int=false,decimal=false){
+ let v=int&&/^\d{1,3}(\.\d{3})+$/.test(x)?Number(x.replaceAll('.','')):number(x,decimal)
+ check(isFinite(v)&&v>=0&&(!int||Number.isInteger(v)),'Revise o valor “'+(x||'em branco')+'”.');return v
+}
+function rows(id,count){
+ let seen=new Set()
+ check(val(id),'Preencha os dados ou carregue um exemplo.')
+ return val(id).split(/\r?\n/).filter(x=>x.trim()).map((l,i)=>{
+ let a=l.split(/[;\t]/).map(x=>x.trim()),key=safeKey(a[0])
+ check([count].flat().includes(a.length)&&key&&(id==='people'||!seen.has(key)),'Confira as colunas ou duplicidade na linha '+(i+1)+' de '+$(id).labels[0].textContent+'.')
+ seen.add(key);return a})
+}
+const title=()=>['Parcial individual','Resultado final',...defs.map(x=>x[0])][m]
+const imports=new Map()
+$('resetSales').onclick=()=>{
+ if(!confirm('Limpar vendas, metas e prêmio desta sessão?'))return
+ imports.clear();plan=null;aliases={};examples.delete(1)
+ for(let id of ['csv','goals','prize','targets','people'])$(id).value=''
+ $('notice').textContent='';refresh()
+}
+function sales(){
+ check(!imports.size,[...imports.values()].map(x=>x.message).join(' '))
+ check(val('prize'),'Informe o Pix do Chefe.')
+ let data=rows('people',[4,5]).map(([code,name,v,ip,gmv])=>{
+ let eligible=gmv===undefined||number(gmv)>0
+ check(gmv===undefined||Number.isFinite(number(gmv)),'Confira o GMV de '+name+'.')
+ check(name,'Nome ausente.');let n=titleCaseName(name).split(' ')
+ return {code,eligible,name:n.length>1?n[0]+' '+n.at(-1):n[0],v:num(v),ip:num(ip,false,true)}})
+ let goals=rows('targets',3)
+ check(data.every(r=>goals.some(g=>g[0]===r.code)),'Falta uma loja no quadro de metas.')
+ return goals.map(([code,g,b])=>{
+ let target=num(g),avg=num(b),all=data.filter(r=>r.code===code),a=all.filter(r=>r.v>0&&r.eligible).sort((x,y)=>y.v-x.v)
+ check(target>0&&all.length,'Confira meta e consultoras de '+code)
+ let top=a[0],tie=top&&a[1]?.v===top.v,win=top&&top.v>target
+ let status=m===0?(tie&&top.v>=target?'Empate na liderança':top?.v>=target?'TOP 1  •  '+top.name:'Em busca da meta'):(win?(tie?'Empate • aguarde a validação':'Pix do Chefe  •  '+top.name):'Sem premiada hoje')
+ let rank=0
+ return {key:code,sub:code+'  /  '+(STORE_PRESETS[code]||aliases[code]||'Loja'),hero:status,blocked:m===1&&win&&tie,
+ stats:[['PIX DO CHEFE',val('prize')],['META',money(target)],['BM DA LOJA',money(avg)]],
+ label:avg>=target?'Loja com meta atingida!':'Faltam '+money(target-avg)+' no boleto médio da loja',
+ items:a.map((r,i)=>{
+ if(!i||r.v!==a[i-1].v)rank=i+1
+ return [rank+'ª   '+r.name,money(r.v),fmt(100*r.v/target)+'%  ·  '+fmt(r.ip)+' itens/boleto',r.v>=target?'Meta atingida!':'Faltam '+money(target-r.v),r.v/target,rank===1&&!tie&&(m?win:r.v>=target)]
+ }),foot:m?'Parabéns pelo desempenho de hoje!':'Cada atendimento é uma nova oportunidade.'}
+ })
+}
+function cvi(){
+ let a=rows('in'+(m-2),m===3?[2,3]:4), base={key:'CVI',sub:'CVI   /   GRUPO ESSÊNCIA',items:[]}
+ if(m===2)return [{...base,hero:'Vendas por setor',label:'Relatório comercial  /  VDI',items:a.map(([s,i,r,f])=>[s,money(num(f)),fmt(num(i,true))+' itens',fmt(num(r,true))+' revendedores']),foot:'Faturamento por setor no horário de referência'}]
+ if(m===3){
+ check(val('day')<='2026-12-27','O acompanhamento do IAF encerrou em 27/12/2026. Confira a data.')
+ check(a.length===3&&a.every(r=>['cabelo','make','multimarcas'].includes(safeKey(r[0]))),'Informe Cabelo, Make e Multimarcas.')
+ return [{...base,hero:'IAF  •  Até 27 de dezembro',label:'Quantas pessoas ainda faltam?',items:a.map(([k,g,v])=>{
+ let t=num(g,true),n=v==null?null:num(v,true),gap=n==null?t:Math.max(0,t-n)
+ check(n==null||t>0,'A meta deve ser positiva.')
+ return [k,gap?fmt(gap)+(gap===1?' pessoa':' pessoas'):'Meta atingida!',n==null?'Saldo informado':fmt(n)+' de '+fmt(t),gap?'Para atingir a meta':'Parabéns!',n==null?null:n/t,!gap]}),foot:'CVI   /   Acompanhamento do IAF'}]}
+ let total=num(val('active'),true),max=Math.max(...a.map(r=>num(r[3],true)))
+ const tie=max>0&&a.filter(r=>num(r[3],true)===max).length>1
+ return [{...base,hero:total>=150?'Meta coletiva atingida!':(total===149?'Falta 1 ativo':'Faltam '+(150-total)+' ativos'),label:total+' de 150 ativos  •  '+(tie?'Empate na liderança • aguarde validação':'Maior atividade ganha vinho ou espumante'),items:a.map(([k,p,r,u])=>{
+ let g=new Map([['luana',23000],['dione',15000],['oneide',18000]]).get(safeKey(k).split(/\s+/)[0]),n=num(p,true),v=num(r),act=num(u,true)
+ return [k,fmt(act)+(act===1?' ativo':' ativos'),money(v)+(g?' / '+money(g):''),g?(v>=g?'Meta atingida!':'Faltam '+money(g-v)):'Sem meta',g?v/g:null,max>0&&act===max,n+(n===1?' perfeito  ·  ':' perfeitos  ·  ')+Math.floor(n/2)+' Mentos  ·  '+Math.floor(n/5)+(Math.floor(n/5)===1?' bloco de 5 (dobro)':' blocos de 5 (dobro)')]
+ }),foot:'Receita na meta vale vinho ou espumante. Parcial sujeita a conferência.'}]
+}
+const limits={"Aero":[[258.99,277.06,289.1,5.41,7.41],[281.09,300.7,313.78,5.41,7.41]],"Bella":[[231.62,247.78,258.55,12.28,14.28],[206.26,220.65,230.24,12.28,14.28]],"Candanga":[[163.31,174.71,182.3,9.35,11.35],[156.14,167.04,174.3,9.35,11.35]],"Espaço 11":[[207.06,221.5,231.13,22.06,24.06],[159.63,170.76,178.19,22.06,24.06]],"Essência":[[224.08,239.72,250.14,18.32,20.32],[169.88,181.73,189.64,18.32,20.32]],"Gilberto":[[206.43,220.83,230.44,19.21,21.21],[178.41,190.85,199.15,19.21,21.21]],"QI 23":[[227.27,243.12,253.69,27.81,29.81],[180.19,192.76,201.14,27.81,29.81]],"Riacho Mall":[[198.38,212.22,221.45,14.72,16.72],[173.02,185.09,193.14,14.72,16.72]],"Venâncio":[[159.96,171.12,178.56,14.37,16.37],[127.61,136.52,142.45,14.37,16.37]],"Partage":[[206.43,220.83,230.44,9.17,11.17],[178.41,190.85,199.15,9.17,11.17]],"Quiosque":[[206.43,220.83,230.44,19.21,21.21],[178.41,190.85,199.15,19.21,21.21]]}
+
+const precise=n=>n.toLocaleString('pt-BR',{maximumFractionDigits:6})
+function managers(){
+ let d=val('day'),round=+(d>='2026-12-28')
+ check(round?d<='2027-01-02':d>='2026-12-21'&&d<='2026-12-26','Data fora das rodadas. Informe o dia de referência D−1.')
+ let units=new Set();return rows('in3',7).map(([k,n,s,b,i,x,y])=>{
+ let key=Object.keys(limits).find(l=>safeKey(l)===safeKey(k).replace(' (4000)','').replace('partage lago sul','partage'))
+ check(key,'Loja desconhecida. Use '+Object.keys(limits).join(', ')+'.')
+ check(!units.has(key),'Loja duplicada: '+key);units.add(key)
+ let t=limits[key][round],nps=number(n,true),count=num(b,true),bm=num(s)/count,buy=num(x,true),resc=num(y,true),flow=resc?100*buy/resc:null
+ check(count&&buy<=resc&&Math.abs(nps)<=100,'Confira boletos, NPS e resgates de '+key)
+ let items=['Rubi','Safira','Esmeralda'].map((name,j)=>{
+ let pass=Math.round(num(s)*100)>=Math.round(t[j]*100)*count,ok=!j||flow!=null&&buy*10000>=Math.round(t[j+2]*100)*resc
+ return [name,money([50,100,200][j]),'BM ≥ '+money(t[j]),j?'Fluxo ≥ '+fmt(t[j+2])+'%':'Fluxo livre',Math.min(bm/t[j],j?(flow||0)/t[j+2]:1),pass&&ok&&nps>=85,
+ pass&&ok?(nps>=85?'Critérios atingidos':'Suspensa pelo NPS'):[!pass?(t[j]-bm<0.0099999?'Falta menos de R$ 0,01 no BM':'Faltam '+money(t[j]-bm)+' no BM'):'',!ok?(flow==null?'Sem resgates':'Fluxo abaixo da meta'):''].filter(Boolean).join('  ·  ')]
+ })
+ let best=items.filter(x=>x[5]).at(-1)
+ return {key,sub:key+'  /  '+(round?'Tintin':'Ding Bell')+'  •  D−1',hero:nps<85?'Suspensa por NPS':best?best[0]+'  •  '+best[1]:'Nenhum nível atingido',
+ stats:[['NPS  /  MÍN. 85',precise(nps)],['BOLETO MÉDIO',t.slice(0,3).some(v=>bm<v&&v-bm<0.005)?' < '+money(Math.ceil(bm*100)/100):money(bm)],['FLUXO',flow==null?'Sem base':precise(flow)+'%']],
+ label:fmt(num(i,false,true))+' itens por boleto bruto  •  Apenas acompanhamento',items,foot:'Acumulado da rodada • Resultado informativo, sujeito a auditoria.'}
+ })
+}
+const wine='#570e28',gold='#f4cf87',ivory='#fff8e9'
+function box(x,y,w,h,r,color){
+ c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()
+}
+function txt(s,x,y,size,color=ivory,align='center',width=925,font='bold @px Arial'){
+ c.fillStyle=color;c.font=font.replace('@',size);c.textAlign=align;c.fillText(s,x,y,width)
+}
+function paint(o){
+ let dy=o.stats?570:425,rh=m>=4?218:178,items=o.items
+ check(dy+items.length*rh+165<=32000,'Muitas linhas para um PNG. Divida os dados em grupos menores.')
+ C.height=Math.max(1200,dy+Math.max(items.length,1)*rh+165)
+ let h=C.height
+ box(0,0,1080,h,0,wine)
+ c.lineWidth=2;c.strokeStyle='#cba765';c.strokeRect(26,26,1028,h-52)
+ for(let x of [72,1008]){c.save();c.translate(x,75);c.rotate(Math.PI/4);box(-10,-10,20,20,1,gold);c.restore()}
+ txt(examples.has(group())?'EXEMPLO  /  DADOS FICTÍCIOS':'G R U P O   E S S Ê N C I A',540,88,29,gold)
+ txt(title(),540,182,77,ivory,'center',940,'@px Georgia')
+ txt(o.sub,540,247,39,gold)
+ txt(val('day').split('-').reverse().join('/')+'   •   '+val('hour'),540,295,30)
+ txt(o.hero,540,367,47,ivory)
+ if(o.stats)o.stats.forEach(([k,v],i)=>{
+ let x=220+i*320
+ box(x-152,409,304,112,16,'#711f39')
+ txt(k,x,449,24,gold);txt(v,x,496,37,ivory,'center',282)})
+ txt(o.label,540,dy-13,30,gold)
+ if(!items.length)txt(o.empty||'Sem vendas positivas nesta atualização',540,dy+100,37)
+ items.forEach(([name,v,left,right,p,hit,more],j)=>{
+ let y=dy+j*rh+15
+ box(62,y,956,rh-17,20,hit?'#f8d999':ivory)
+ txt(name,100,y+55,42,wine,'left',523)
+ txt(v,980,y+55,40,wine,'right',342)
+ txt(left,100,y+106,31,wine,'left',492)
+ txt(right,980,y+106,31,wine,'right',374)
+ if(more)txt(more,100,y+151,29,wine,'left',880)
+ if(p!=null){box(100,y+rh-45,880,10,5,'#dfcdb4');box(100,y+rh-45,880*Math.min(1,p),10,5,p>=1?'#28705c':'#ae7531')}
+ })
+ txt(o.foot,540,h-78,31,gold,'center',936,'italic @px Georgia')
+}
+function group(){return Math.max(1,m)}
+function refresh(){
+ $('demo').disabled=m<2&&imports.size>0
+ $('demo').textContent=examples.has(group())?'Sair do exemplo e restaurar dados':'Carregar exemplo fictício'
+ try{
+ $('error').textContent=''
+ check(val('day')&&val('hour'),'Confira data e hora.')
+ batches=m<2?sales():m<5?cvi():managers()
+ let sel=$(m===5?'unit':'shop'),idx=0
+ if(m<2||m===5){
+ let old=sel.value
+ sel.replaceChildren(...batches.map(o=>new Option(o.sub,o.key)))
+ idx=Math.max(0,batches.findIndex(o=>o.key===old));sel.selectedIndex=idx}
+ paint(batches[idx])
+ $('png').disabled=!!batches[idx].blocked
+ $('zip').disabled=batches.some(o=>o.blocked)
+ if($('zip').disabled)$('error').textContent='Resultado bloqueado por empate em '+batches.filter(o=>o.blocked).map(o=>o.key).join(', ')+'.'
+ }catch(e){
+ $('png').disabled=$('zip').disabled=true
+ $('error').textContent=e.message
+ paint({sub:'Prévia',hero:'Aguardando dados',empty:'A prévia aparece após o preenchimento.',label:'Confira os campos do formulário',items:[],foot:'Essência Studio'})
+ }
+}
+let refDay=val('day'),previous=new Date(now)
+previous.setDate(previous.getDate()-1)
+let managerDay=iso(previous)
+function syncClassic(){
+ try{$('copyClassic').hidden=!(parent!==window&&parent.document.getElementById('csvFile')?.files.length)}catch{}
+}
+$('copyClassic').onclick=async()=>{
+ if(!confirm('Substituir os dados de vendas pelos arquivos selecionados no Studio clássico?'))return
+ for(let [id,src] of [['csv','csvFile'],['goals','goalsFile']]){
+ let files=parent.document.getElementById(src).files
+ if(files.length){$(id).files=files;await $(id).onchange()}
+ }
+}
+syncClassic()
+function changeMode(){
+ if(examples.has(group())&&!(m<2&&$('mode').selectedIndex<2))leaveDemo()
+ if(m===5)managerDay=val('day');else refDay=val('day')
+ m=$('mode').selectedIndex
+ $('day').value=m===5?managerDay:refDay
+ $('day').labels[0].textContent=m===5?'Data dos dados (D−1)':'Data dos dados'
+ $('sales').hidden=m>=2
+ defs.forEach((_,i)=>$('box'+i).hidden=m!==i+2)
+ $('zip').hidden=m>=2&&m<5
+ refresh()
+}
+$('mode').onchange=changeMode
+function leaveDemo(){
+ for(let [id,v] of mockBackup.get(group()))$(id).value=v
+ examples.delete(group());refresh()
+}
+$('demo').onclick=()=>{
+ if(examples.has(group()))return leaveDemo()
+ let fields=m<2?['targets','people','prize']:m===4?['in2','active']:['in'+(m-2)]
+ mockBackup.set(group(),fields.map(id=>[id,$(id).value]))
+ examples.add(group())
+ if(m===5||m===3){mockBackup.get(group()).push(['day',val('day')]);$('day').value='2026-12-21'}
+ if(m<2){
+ $('targets').value='20318;240;241,67'
+ $('people').value='20318;Ana de Souza;275;3,4\n20318;Bia Lima;240;3\n20318;Lia Costa;210;2,5'
+ $('prize').value='R$ 50'
+ }else{$('in'+(m-2)).value=defs[m-2][2];if(m===4)$('active').value=134}
+ refresh()
+}
+function applyPlan(){
+ if(!plan||!val('targets'))return
+ let bag=plan.dates[val('day')]||{}
+ $('targets').value=rows('targets',3).map(([k,g,b])=>[k,bag[safeKey(STORE_PRESETS[k])]??'',b].join(';')).join('\n')
+}
+document.querySelector('section').addEventListener('input',e=>{
+ if(e.target.id==='day'&&m!==5&&plan&&!examples.has(1))try{applyPlan()}catch{}
+ if(e.target.type!=='file'&&e.target.id!=='mode')refresh()
+})
+for(let id of ['csv','goals'])$(id).onchange=async()=>{
+ let file=$(id).files[0];if(!file)return
+ if(examples.has(1))leaveDemo()
+ const task={message:'Lendo '+file.name+'…'}
+ imports.set(id,task);$('notice').textContent=task.message;refresh()
+ try{
+ let source=await readSpreadsheetText(file)
+ if(imports.get(id)!==task)return
+ if(id==='goals'){
+ let p=parseGoalsCSV(source);check(!p.conflicts,'Metas conflitantes. Confira a planilha.');plan=p
+ }else{
+ let {records,stores,headers}=parseCSV(source)
+ for(let row of splitCSV(source,';'))for(let cell of row){let match=cell.match(/^(\d+)\s*-\s*(.+)$/);if(match&&stores.has(match[1]))aliases[match[1]]=match[2]}
+ let col=key=>headers.findIndex(x=>safeKey(x)===key),b=col('gmv-boleto medio'),i=col('gmv-itens por boleto'),q=col('gmv-qtd de boletos')
+ check(b>=0&&i>=0&&records.length,'Confira as colunas GMV-Boleto médio e GMV-Itens por boleto.')
+ let gm=col('gmv-gmv')
+ let people=records.map(r=>{
+ let values=[r.code,r.name,num(r.row[b]),num(r.row[i],false,true)]
+ if(gm>=0){
+ let amount=number(r.row[gm])
+ check(Number.isFinite(amount),'GMV inválido para '+r.name+'.')
+ values.push(amount)
+ }
+ return values.join(';')
+ }).join('\n')
+ let targets=[...stores.keys()].map(k=>{
+ let sum=0,n=0
+ if(q>=0)for(let r of records.filter(r=>r.code===k)){let w=num(r.row[q],true);sum+=num(r.row[b])*w;n+=w}
+ return [k,'',n?(sum/n).toFixed(2):''].join(';')}).join('\n')
+ $('people').value=people;$('targets').value=targets
+ 
+ examples.delete(1)
+ }
+ applyPlan();imports.delete(id)
+ $('notice').textContent=imports.size?[...imports.values()].map(t=>t.message).join(' '):'Importação concluída. Confira as metas e os valores da loja.';refresh()
+  }catch(e){
+ if(imports.get(id)!==task)return
+ $(id).value=''
+ task.message='Falha em '+file.name+'. '+e.message+' Reimporte o arquivo ou limpe os dados de vendas.'
+ $('notice').textContent=task.message;refresh()
+ }
+}
+async function save(all){
+ refresh()
+ if($(all?'zip':'png').disabled)return
+ document.querySelector('section').inert=true
+ let files=[],a=document.createElement('a'),name=title()+' - '+val('day')+' - '+val('hour').replace(':','h')
+ try{
+ for(let o of batches){
+ if(!all&&(m<2||m===5)&&o.key!==val(m===5?'unit':'shop'))continue
+ paint(o)
+ let blob=await new Promise(r=>C.toBlob(r));check(blob,'Reduza a quantidade de linhas.')
+ files.push({name:name+' - '+o.key.replace(/[^\p{L}0-9 -]/gu,'')+'.png',bytes:new Uint8Array(await blob.arrayBuffer())})
+ }
+ a.download=all?name+'.zip':files[0].name
+ a.href=URL.createObjectURL(all?zipFiles(files):new Blob([files[0].bytes],{type:'image/png'}))
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ }catch(e){alert('Não foi possível gerar o arquivo. '+e.message)}finally{document.querySelector('section').inert=false;refresh()}
+}
+$('png').onclick=()=>save(false);$('zip').onclick=()=>save(true)
+changeMode()
+</script></html>
