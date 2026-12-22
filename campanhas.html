@@ -1,8 +1,23 @@
 <!doctype html><html lang="pt-BR"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Essência Studio • Dezembro</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f5f1eb;color:#38242a;font:15px/1.5 system-ui}header{background:#540e26;color:#fff6e5;padding:20px 5%;font:28px Georgia}small{display:block;font:600 11px system-ui;letter-spacing:2px;color:#eac58b;margin-bottom:6px}main{display:grid;grid-template-columns:minmax(340px,470px) 1fr;gap:28px;max-width:1300px;margin:24px auto;padding:0 4%}section{background:white;padding:22px;border-radius:16px;align-self:start}aside{text-align:center;position:sticky;top:12px;align-self:start}canvas{max-width:100%;max-height:83vh;box-shadow:0 8px 28px #3a162533;border-radius:8px}input,select,textarea,button{width:100%;border:1px solid #d8cec9;padding:10px;border-radius:8px;font:inherit;background:white;color:inherit}textarea{font:14px/1.6 monospace;resize:vertical}button{cursor:pointer;background:#67102e;color:white;font-weight:600;margin-top:10px}button:disabled{opacity:.45}button.alt{background:#f7efe9;color:#65132c}label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}p{font-size:14px;color:#705c62}h3{color:#67102e;margin:20px 0 4px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}#error,#notice{color:#a12632;font-weight:600}#mode{font-weight:bold;color:#67102e} @media(max-width:780px){main{display:block}aside{margin-top:20px;position:static}}
+</style><style>
+.design-picker{margin:14px 0;padding:0;border:0;min-width:0}
+.design-picker legend{font-size:13px;font-weight:700;margin-bottom:7px;color:#5a2839}
+.design-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.design-option{display:flex!important;justify-content:center;align-items:center;gap:6px;position:relative;margin:0!important;padding:10px 4px;border:1px solid #d5ccc9;border-radius:9px;color:#4a3039;background:#fff;font-size:12px;font-weight:600;line-height:1.2;cursor:pointer}
+.design-option:has(input:checked){border-color:#67102e;background:#f9eff2;box-shadow:inset 0 0 0 1px #67102e;color:#67102e}
+.design-option:has(input:focus-visible){outline:2px solid #67102e;outline-offset:2px}
+.design-option input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;margin:0;padding:0}
+.theme-dot{display:inline-block;flex:0 0 13px;width:13px;height:13px;border-radius:50%;border:1px solid #b5a697;background:var(--swatch)}
+@media(max-width:360px){.design-option{font-size:11px;gap:4px}.theme-dot{width:10px;height:10px;flex-basis:10px}}
 </style><header><small>GRUPO ESSÊNCIA　 /　 DEZ 2026</small>Essência Studio</header>
 <main><section><select id="mode" aria-label="Comunicação"><option>01　Parcial individual</option><option>01　Resultado final</option><option>02　CVI · Comercial por setor</option><option>02　CVI · Grande Diamante</option><option>02　CVI · Desafios do time</option><option>03　Gestores · Lojas D−1</option></select>
+<fieldset class="design-picker" id="designPicker"><legend>Tema da arte</legend><div class="design-options">
+<label class="design-option"><input type="radio" name="designTheme" value="padrao" checked><span class="theme-dot" style="--swatch:#67102e"></span>Padrão</label>
+<label class="design-option"><input type="radio" name="designTheme" value="natal" ><span class="theme-dot" style="--swatch:#123e30"></span>Natalino</label>
+<label class="design-option"><input type="radio" name="designTheme" value="ano-novo"><span class="theme-dot" style="--swatch:#fffdf6"></span>Ano Novo</label>
+</div></fieldset>
 <div class=pair><div><label for=day>Data dos dados</label><input type=date id=day></div><div><label for=hour>Hora de referência</label><input type=time id=hour></div></div>
 <div id=sales><h3>Grupo de cada loja</h3><button class=alt id=copyClassic hidden>Usar arquivos do Studio clássico</button><label for=csv>Gerencial de Vendas · CSV</label><input id=csv type=file accept=".csv"><label for=goals>Metas planejadas · CSV opcional</label><input type=file id=goals accept=".csv"><p id=notice role=alert></p><button class=alt id=resetSales>Limpar dados de vendas e metas</button>
 <label for=shop>Loja da prévia</label><select id=shop></select>
@@ -12,6 +27,33 @@
 <p>Use 23.000 ou 23.000,00 para vinte e três mil reais. Para NPS e itens por boleto, o ponto ou a vírgula separa os decimais.</p><div id=other></div><button id=demo class=alt>Carregar exemplo fictício</button><p id=error role=alert></p><button id=png>Baixar PNG</button><button id=zip class=alt>Baixar todas as lojas em ZIP</button>
 <p>Os dados ficam nesta aba e são descartados ao fechar. Os exemplos geram artes marcadas para teste.</p></section><aside><canvas width=1080 height=1350 id=card></canvas></aside></main>
 <script>
+
+// The same preference is shared by the classic Studio and the campaigns iframe.
+const designThemeKey='essencia-design-theme';
+const designValues=['padrao','natal','ano-novo'];
+function readDesignTheme(){try{return localStorage.getItem(designThemeKey)||'padrao'}catch{return 'padrao'}}
+let designTheme=designValues.includes(readDesignTheme())?readDesignTheme():'padrao';
+let exportDesignTheme=null;
+const currentDesignTheme=()=>exportDesignTheme||designTheme;
+const themeSuffix=()=>currentDesignTheme()==='padrao'?'':'-'+currentDesignTheme();
+function applyDesignTheme(value,redraw){
+ if(!designValues.includes(value))return;
+ designTheme=value;
+ document.querySelectorAll('input[name=designTheme]').forEach(input=>{input.checked=input.value===value});
+ if(redraw&&!exportDesignTheme)redraw();
+}
+function bindDesignPicker(redraw){
+ applyDesignTheme(designTheme);
+ document.querySelectorAll('input[name=designTheme]').forEach(input=>input.addEventListener('change',()=>{
+  if(!input.checked)return;
+  try{localStorage.setItem(designThemeKey,input.value)}catch{}
+  applyDesignTheme(input.value,redraw);
+ }));
+ window.addEventListener('storage',event=>{
+  if(event.key===designThemeKey)applyDesignTheme(event.newValue||'padrao',redraw);
+ });
+}
+
 const STORE_PRESETS={'4000':'Essência','20318':'Bella','21529':'Aero','21878':'Candanga','21880':'Qi 23','22019':'Riacho Mall','22020':'Espaço 11','23245':'Gilberto e Quiosque Gilberto','24280':'Venâncio','24826':'Partage Lago Sul'};
 const PARTAGE_STORE_KEY=safeKey('Partage Lago Sul');
 const GOAL_HEADERS={'aero':'Aero','bella':'Bella','candanga':'Candanga','espaco 11':'Espaço 11','essencia':'Essência','essencia (4000)':'Essência','gilberto':'Gilberto e Quiosque Gilberto','quiosque':'Gilberto e Quiosque Gilberto','qi 23':'Qi 23','riacho mall':'Riacho Mall','venancio':'Venâncio','partage':'Partage Lago Sul','partage lago sul':'Partage Lago Sul'};
@@ -139,7 +181,122 @@ function box(x,y,w,h,r,color){
 function txt(s,x,y,size,color=ivory,align='center',width=925,font='bold @px Arial'){
  c.fillStyle=color;c.font=font.replace('@',size);c.textAlign=align;c.fillText(s,x,y,width)
 }
+
+const seasonalPalettes={
+ natal:{bg:['#0b281f','#174b38','#0d3228'],frame:'#d6b97a',accent:'#f2d69d',title:'#fff9ed',sub:'#f9e5b9',heroBg:'#20533e',heroText:'#fff9ed',panel:'#fdf9ef',panelText:'#163c2f',muted:'#365548',border:'#d9cda9',highlight:'#ffedc1',highlightEdge:'#94702c',track:'#dfdfd0',complete:'#176347',pending:'#896220',statBg:'#214c3a',statBorder:'#b69a63',statLabel:'#f6dca9',statValue:'#fff9ed',shadow:'#061c15',star:'#f9d78f',line:'#dfbd78'},
+ 'ano-novo':{bg:['#ffffff','#fffdf8','#f4f0e5'],frame:'#b3955e',accent:'#795318',title:'#252b34',sub:'#614c28',heroBg:'#f1e4c8',heroText:'#2f2933',panel:'#ffffff',panelText:'#2b323a',muted:'#48515c',border:'#c2b9aa',highlight:'#fff0c9',highlightEdge:'#9b7129',track:'#e1dfd7',complete:'#246854',pending:'#876123',statBg:'#ffffff',statBorder:'#c9b58b',statLabel:'#715019',statValue:'#30333b',shadow:'#8a7a50',star:'#a7833e',line:'#a8874c'}
+}
+function seasonalSpark(ctx,x,y,r,color){
+ ctx.save();ctx.fillStyle=color;ctx.translate(x,y);
+ ctx.beginPath();ctx.moveTo(0,-r);ctx.quadraticCurveTo(r*.16,-r*.16,r,0);ctx.quadraticCurveTo(r*.16,r*.16,0,r);ctx.quadraticCurveTo(-r*.16,r*.16,-r,0);ctx.quadraticCurveTo(-r*.16,-r*.16,0,-r);ctx.fill();ctx.restore()
+}
+function seasonalHeaderDecor(ctx,t,key,h){
+ ctx.save();
+ // Keep decoration in the top corners and footer margins, away from data.
+ if(key==='natal'){
+  for(const side of [0,1]){
+   ctx.save();if(side){ctx.translate(1080,0);ctx.scale(-1,1)}
+   ctx.translate(49,44);ctx.lineCap='round';ctx.strokeStyle='#b9ca9c';ctx.lineWidth=3;
+   ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(65,16,139,4);ctx.stroke();
+   for(let k=0;k<7;k++){
+    const x=k*17,y=2+Math.sin(k*.5)*6;
+    for(const dir of [-1,1]){
+     ctx.strokeStyle=k%2?'#6aab7e':'#a0c39a';ctx.lineWidth=2.6;
+     ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+17,y+dir*(17-k*.8));ctx.stroke();
+    }
+   }
+   for(let i=0;i<2;i++){
+    const x=26+i*37,cy=51-i*9,r=10-i*2;
+    ctx.strokeStyle=t.frame;ctx.lineWidth=1.3;ctx.beginPath();ctx.moveTo(x,7);ctx.lineTo(x,cy-r-3);ctx.stroke();
+    ctx.fillStyle=i?'#e0b76c':'#bb4b48';ctx.beginPath();ctx.arc(x,cy,r,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle='#f2d69d';ctx.lineWidth=1;ctx.stroke();
+    ctx.fillStyle='#f7dcac';ctx.fillRect(x-3,cy-r-3,6,4);
+   }
+   ctx.restore()
+  }
+ } else {
+  for(const side of [0,1]){
+   ctx.save();if(side){ctx.translate(1080,0);ctx.scale(-1,1)}
+   ctx.strokeStyle='#c7ae78';ctx.lineWidth=1.4;
+   for(let k=0;k<3;k++){ctx.beginPath();ctx.moveTo(28,38+k*13);ctx.quadraticCurveTo(72,105+k*8,165+k*13,30);ctx.stroke()}
+   seasonalSpark(ctx,72,66,13,t.star);seasonalSpark(ctx,138,41,7,t.star);
+   ctx.restore()
+  }
+ }
+ for(const x of [54,1026])seasonalSpark(ctx,x,h-52,8,t.star);
+ ctx.restore()
+}
+function fitSeasonal(s,x,y,max,size,color,align='center',font='bold',face='Arial',min=20){
+ s=String(s??'');c.save();c.font=font+' '+size+'px '+face;c.textBaseline='middle';c.textAlign=align;
+ while(c.measureText(s).width>max&&size>min){size--;c.font=font+' '+size+'px '+face}
+ c.fillStyle=color;c.fillText(s,x,y,max);c.restore()
+}
+// Preserve long labels without squeezing two columns together.
+function seasonalRowName(value,x,y,color){
+ const s=String(value??''),max=515;
+ c.save();c.font='bold 30px Arial';
+ const words=s.split(/\s+/);
+ if(c.measureText(s).width<=max||words.length<2){c.restore();return fitSeasonal(s,x,y,max,40,color,'left','bold','Arial',24)}
+ let best=null;
+ for(let i=1;i<words.length;i++){
+  const a=words.slice(0,i).join(' '),b=words.slice(i).join(' '),width=Math.max(c.measureText(a).width,c.measureText(b).width);
+  if(!best||width<best.width)best={a,b,width}
+ }
+ c.restore();
+ fitSeasonal(best.a,x,y-16,max,30,color,'left','bold','Arial',22);
+ fitSeasonal(best.b,x,y+16,max,30,color,'left','bold','Arial',22)
+}
+function seasonalCard(x,y,w,h,r,fill,border,shadow){
+ c.save();c.shadowColor=shadow;c.shadowBlur=10;c.shadowOffsetY=4;box(x,y,w,h,r,fill);c.restore();
+ c.save();c.strokeStyle=border;c.lineWidth=1.5;c.beginPath();c.roundRect(x,y,w,h,r);c.stroke();c.restore()
+}
+function paintSeasonal(o,key){
+ const t=seasonalPalettes[key];
+ const hasStats=!!o.stats,dy=hasStats?608:502,rh=m>=4?224:183,items=o.items;
+ check(dy+items.length*rh+148<=32000,'Muitas linhas para um PNG. Divida os dados em grupos menores.');
+ C.height=Math.max(1200,dy+Math.max(items.length,1)*rh+148);
+ const h=C.height,g=c.createLinearGradient(0,0,1080,h);
+ t.bg.forEach((color,i)=>g.addColorStop(i/2,color));box(0,0,1080,h,0,g);
+ c.strokeStyle=t.frame;c.lineWidth=2;c.strokeRect(22,22,1036,h-44);
+ c.globalAlpha=.43;c.lineWidth=1;c.strokeRect(30,30,1020,h-60);c.globalAlpha=1;
+ seasonalHeaderDecor(c,t,key,h);
+ fitSeasonal(examples.has(group())?'EXEMPLO  /  DADOS FICTÍCIOS':'G R U P O   E S S Ê N C I A',540,76,690,27,t.accent);
+ fitSeasonal(title(),540,162,940,77,t.title,'center','normal','Georgia',34);
+ fitSeasonal(o.sub,540,226,930,38,t.sub);
+ fitSeasonal(val('day').split('-').reverse().join('/')+'   •   '+val('hour'),540,274,920,29,t.title);
+ c.strokeStyle=t.line;c.lineWidth=1.2;c.beginPath();c.moveTo(98,305);c.lineTo(982,305);c.stroke();
+ seasonalSpark(c,540,305,10,t.star);
+ seasonalCard(62,325,956,76,18,t.heroBg,t.frame,t.shadow+'30');
+ fitSeasonal(o.hero,540,363,898,43,t.heroText,'center','bold','Arial',24);
+ if(hasStats)o.stats.forEach(([k,v],i)=>{
+  const x=62+i*323;
+  seasonalCard(x,421,310,112,15,t.statBg,t.statBorder,t.shadow+'28');
+  fitSeasonal(k,x+155,452,284,23,t.statLabel);
+  fitSeasonal(v,x+155,495,280,37,t.statValue)
+ });
+ fitSeasonal(o.label,540,hasStats?569:455,944,30,t.sub,'center','bold','Arial',23);
+ if(!items.length)fitSeasonal(o.empty||'Sem vendas positivas nesta atualização',540,dy+100,930,35,t.title);
+ items.forEach(([name,v,left,right,p,hit,more],j)=>{
+  const y=dy+j*rh,hrow=rh-15;
+  seasonalCard(62,y,956,hrow,18,hit?t.highlight:t.panel,hit?t.highlightEdge:t.border,t.shadow+'24');
+  if(hit){box(62,y+16,6,hrow-32,3,t.highlightEdge);seasonalSpark(c,89,y+26,9,t.highlightEdge)}
+  seasonalRowName(name,100,y+47,t.panelText);
+  fitSeasonal(v,980,y+47,340,38,t.panelText,'right','bold','Arial',22);
+  fitSeasonal(left,100,y+98,495,30,t.muted,'left','bold','Arial',21);
+  fitSeasonal(right,980,y+98,375,30,t.muted,'right','bold','Arial',21);
+  if(more)fitSeasonal(more,100,y+148,880,29,t.muted,'left','bold','Arial',20);
+  if(p!=null){
+   const w=880*Math.max(0,Math.min(1,p)),barY=y+hrow-24;
+   box(100,barY,880,10,5,t.track);
+   if(w>0)box(100,barY,w,10,Math.min(5,w/2),p>=1?t.complete:t.pending)
+  }
+ });
+ c.strokeStyle=t.line;c.lineWidth=1;c.beginPath();c.moveTo(120,h-104);c.lineTo(960,h-104);c.stroke();
+ fitSeasonal(o.foot,540,h-61,930,28,t.sub,'center','italic','Georgia',20);
+}
+
 function paint(o){
+ if(currentDesignTheme()!=='padrao')return paintSeasonal(o,currentDesignTheme());
  let dy=o.stats?570:425,rh=m>=4?218:178,items=o.items
  check(dy+items.length*rh+165<=32000,'Muitas linhas para um PNG. Divida os dados em grupos menores.')
  C.height=Math.max(1200,dy+Math.max(items.length,1)*rh+165)
@@ -243,7 +400,7 @@ function applyPlan(){
 }
 document.querySelector('section').addEventListener('input',e=>{
  if(e.target.id==='day'&&m!==5&&plan&&!examples.has(1))try{applyPlan()}catch{}
- if(e.target.type!=='file'&&e.target.id!=='mode')refresh()
+ if(e.target.type!=='file'&&e.target.id!=='mode'&&e.target.name!=='designTheme')refresh()
 })
 for(let id of ['csv','goals'])$(id).onchange=async()=>{
  let file=$(id).files[0];if(!file)return
@@ -290,8 +447,9 @@ for(let id of ['csv','goals'])$(id).onchange=async()=>{
 async function save(all){
  refresh()
  if($(all?'zip':'png').disabled)return
+ exportDesignTheme=designTheme;
  document.querySelector('section').inert=true
- let files=[],a=document.createElement('a'),name=title()+' - '+val('day')+' - '+val('hour').replace(':','h')
+ let files=[],a=document.createElement('a'),name=title()+' - '+val('day')+' - '+val('hour').replace(':','h')+themeSuffix()
  try{
  for(let o of batches){
  if(!all&&(m<2||m===5)&&o.key!==val(m===5?'unit':'shop'))continue
@@ -302,8 +460,9 @@ async function save(all){
  a.download=all?name+'.zip':files[0].name
  a.href=URL.createObjectURL(all?zipFiles(files):new Blob([files[0].bytes],{type:'image/png'}))
  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
- }catch(e){alert('Não foi possível gerar o arquivo. '+e.message)}finally{document.querySelector('section').inert=false;refresh()}
+ }catch(e){alert('Não foi possível gerar o arquivo. '+e.message)}finally{exportDesignTheme=null;document.querySelector('section').inert=false;refresh()}
 }
 $('png').onclick=()=>save(false);$('zip').onclick=()=>save(true)
+bindDesignPicker(refresh);
 changeMode()
 </script></html>
