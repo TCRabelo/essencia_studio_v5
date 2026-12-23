@@ -21,9 +21,9 @@
 <div class=pair><div><label for=day>Data dos dados</label><input type=date id=day></div><div><label for=hour>Hora de referência</label><input type=time id=hour></div></div>
 <div id=sales><h3>Grupo de cada loja</h3><button class=alt id=copyClassic hidden>Usar arquivos do Studio clássico</button><label for=csv>Gerencial de Vendas · CSV</label><input id=csv type=file accept=".csv"><label for=goals>Metas planejadas · CSV opcional</label><input type=file id=goals accept=".csv"><p id=notice role=alert></p><button class=alt id=resetSales>Limpar dados de vendas e metas</button><button class=alt id=manualSales hidden>Descartar arquivo inválido e usar dados manuais</button>
 <label for=shop>Loja da prévia</label><select id=shop></select><p id=salesInfo aria-live="polite"></p>
-<label for=prize>Pix do Chefe · prêmio do dia</label><input id=prize placeholder="Ex. R$ 50">
-<label for=targets>Código da loja, meta e boleto médio atual</label><textarea id=targets rows=3 placeholder="20318;240,00;237,50"></textarea><p>Uma linha por loja: código;meta;boleto médio. Se o boleto médio ficar em branco, usamos o valor ponderado do Gerencial, quando disponível. Preencha manualmente para usar o valor oficial. A planilha opcional completa metas não informadas e segue o vínculo de Partage com Gilberto.</p>
-<label for=people>Código, nome, boleto médio e itens por boleto (5ª coluna opcional de GMV)</label><textarea id=people rows=6 placeholder="20318;Maria Silva;245,50;3,1"></textarea><p>Use ponto e vírgula ou cole do Excel. O ranking exclui boletos médios zerados e GMV não positivo quando informado. Atingir a meta dá destaque. O Pix exige superar a meta, sem empate na liderança.</p></div>
+<label for=prize>Pix do Chefe · prêmio do dia</label><input id=prize placeholder="Ex. 50" inputmode="decimal">
+<label for=targets>Código da loja, meta, boleto médio e venda média</label><textarea id=targets rows=3 placeholder="20318;240,00;237,50;82,00"></textarea><p>Uma linha por loja: código;meta;boleto médio;venda média (opcional). O Gerencial preenche BM e venda média; você pode sobrescrever manualmente. A planilha de metas opcional completa metas vazias e segue o vínculo Partage com Gilberto.</p>
+<label for=people>Código, nome, boleto médio, itens/boleto e receita líquida</label><textarea id=people rows=6 placeholder="20318;Maria Silva;245,50;3,1"></textarea><p>Use ponto e vírgula ou cole do Excel. O ranking exclui boletos médios zerados e GMV não positivo quando informado. Atingir a meta dá destaque. O Pix exige superar a meta, sem empate na liderança.</p></div>
 <p>Use 23.000 ou 23.000,00 para vinte e três mil reais. Para NPS e itens por boleto, o ponto ou a vírgula separa os decimais.</p><div id=other></div><button id=demo class=alt>Carregar exemplo fictício</button><p id=error role=alert></p><button id=png>Baixar PNG</button><button id=zip class=alt>Baixar todas as lojas em ZIP</button>
 <p>O Gerencial de Vendas alimenta Parcial individual e Resultado final. Os modos CVI e Gestores exigem os dados específicos descritos em cada formulário. Os dados ficam nesta aba e são descartados ao fechar. Os exemplos geram artes marcadas para teste.</p></section><aside><canvas width=1080 height=1350 id=card></canvas></aside></main>
 <script>
@@ -57,17 +57,27 @@ function bindDesignPicker(redraw){
 const STORE_PRESETS={'4000':'Essência','20318':'Bella','21529':'Aero','21878':'Candanga','21880':'Qi 23','22019':'Riacho Mall','22020':'Espaço 11','23245':'Gilberto e Quiosque Gilberto','24280':'Venâncio','24826':'Partage Lago Sul'};
 const PARTAGE_STORE_KEY=safeKey('Partage Lago Sul');
 const GOAL_HEADERS={'aero':'Aero','bella':'Bella','candanga':'Candanga','espaco 11':'Espaço 11','essencia':'Essência','essencia (4000)':'Essência','gilberto':'Gilberto e Quiosque Gilberto','quiosque':'Gilberto e Quiosque Gilberto','qi 23':'Qi 23','riacho mall':'Riacho Mall','venancio':'Venâncio','partage':'Partage Lago Sul','partage lago sul':'Partage Lago Sul'};
+function normalizeGerencialNumber(s){
+ s=String(s??'').trim().replace(/^R\$\s*/,'').replace(/%$/,'').trim()
+ if(!s)return ''
+ let m=s.match(/^(\d{1,3}(?:\.\d{3})*)[\t ](\d{1,6})$/)
+ if(m)return m[1].replaceAll('.','')+','+m[2]
+ m=s.match(/^(\d+)[\t ](\d{1,6})$/)
+ if(m)return m[1]+','+m[2]
+ return s.replace(/\t/g,',')
+}
 function number(s,decimalOnly=false){
- let v=String(s??'').trim().replace(/^R\$\s*/,'').replace(/%$/,'').trim()
+ let v=normalizeGerencialNumber(s)
  if(!decimalOnly&&/^-?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(v))v=v.replaceAll('.','')
  if(!(decimalOnly?/^-?\d+([.,]\d{1,6})?$/:/^-?\d+([.,]\d{1,2})?$/).test(v))return NaN
  const n=Number(v.replace(',','.'))
  return Math.abs(n)<=1e12?n:NaN
 }
+function formatCsvNumber(n,decimalOnly=false){if(!Number.isFinite(n))return '';return String(n).replace('.',decimalOnly?',':'.')}
 function safeKey(t){return String(t).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim()}
 function splitCSV(source,delimiter=';'){source=source.replace(/^\uFEFF/,'');let rows=[],row=[],cell='',q=false;for(let i=0;i<source.length;i++){let c=source[i];if(q){if(c==='\"'){if(source[i+1]==='\"'){cell+='\"';i++}else q=false}else cell+=c}else if(c==='\"'&&cell===''){q=true}else if(c===delimiter){row.push(cell);cell=''}else if(c==='\n' || c==='\r'){if(c==='\r'&&source[i+1]==='\n')i++;row.push(cell);if(row.some(v=>v.trim()))rows.push(row);row=[];cell=''}else cell+=c}row.push(cell);if(row.some(v=>v.trim()))rows.push(row);return rows}
 function titleCaseName(value){const particles=new Set(['de','da','do','dos','das','e']);return String(value||'').replace(/\s+/g,' ').trim().split(' ').filter(Boolean).map((word,index)=>{let lower=word.toLocaleLowerCase('pt-BR');if(index>0&&particles.has(lower))return lower;return lower.split('-').map(part=>part?part.charAt(0).toLocaleUpperCase('pt-BR')+part.slice(1):part).join('-')}).join(' ')}
-function parseCSV(source){let rows=splitCSV(source,';');if(rows[0]&&rows[0].length===1)rows=splitCSV(source,',');let headers=rows.shift().map(x=>x.trim());let storeI=headers.findIndex(x=>safeKey(x)==='listar por lojas'), personI=headers.findIndex(x=>safeKey(x)==='quebrar por consultor');if(storeI<0||personI<0)throw Error('Não encontrei as colunas principais do CSV.');let records=[], stores=new Map(), skipped=0, seen=new Set();for(let i=0;i<rows.length;i++){let r=rows[i];if(r.length!==headers.length)throw Error('Linha '+(i+2)+' com colunas inconsistentes.');let store=(r[storeI]||'').trim(), person=(r[personI]||'').trim();if(!store||!person||/^total|^subtotal/i.test(store)||/^total|^subtotal/i.test(person)||safeKey(person)==='sem identificacao'){skipped++;continue}let sm=store.match(/^(\d+)\s*-\s*(.+)$/), pm=person.match(/^(\d+)\s*-\s*(.+)$/);if(!sm||!pm)throw Error('Código inválido na linha '+(i+2));let code=sm[1], key=code+'|'+pm[1];if(seen.has(key))throw Error('Registro duplicado encontrado no CSV.');seen.add(key);stores.set(code,STORE_PRESETS[code]||('Loja '+code));records.push({code,name:titleCaseName(pm[2]),row:r})}let metrics=headers.map((name,i)=>({name,i,count:records.filter(rec=>Number.isFinite(number(rec.row[i]||''))).length})).filter(c=>c.i!==storeI&&c.i!==personI&&c.count>0);return {headers,records,stores,metrics,skipped}}
+function parseCSV(source){let rows=splitCSV(source,';');if(rows[0]&&rows[0].length===1)rows=splitCSV(source,',');let headers=rows.shift().map(x=>x.trim());while(headers.length&&headers[headers.length-1]==='')headers.pop();let storeI=headers.findIndex(x=>safeKey(x)==='listar por lojas'), personI=headers.findIndex(x=>safeKey(x)==='quebrar por consultor');if(storeI<0||personI<0)throw Error('Não encontrei as colunas principais do CSV.');let records=[], stores=new Map(), skipped=0, seen=new Set();for(let i=0;i<rows.length;i++){let r=rows[i];if(r.length>headers.length)r=r.slice(0,headers.length);while(r.length<headers.length)r.push('');if(r.length!==headers.length)throw Error('Linha '+(i+2)+' com colunas inconsistentes.');let store=(r[storeI]||'').trim(), person=(r[personI]||'').trim();if(!store||!person||/^total|^subtotal/i.test(store)||/^total|^subtotal/i.test(person)||safeKey(person)==='sem identificacao'){skipped++;continue}let sm=store.match(/^(\d+)\s*-\s*(.+)$/), pm=person.match(/^(\d+)\s*-\s*(.+)$/);if(!sm||!pm)throw Error('Código inválido na linha '+(i+2));let code=sm[1], key=code+'|'+pm[1];if(seen.has(key))throw Error('Registro duplicado encontrado no CSV.');seen.add(key);stores.set(code,STORE_PRESETS[code]||('Loja '+code));records.push({code,name:titleCaseName(pm[2]),row:r})}let metrics=headers.map((name,i)=>({name,i,count:records.filter(rec=>Number.isFinite(number(rec.row[i]||''))).length})).filter(c=>c.i!==storeI&&c.i!==personI&&c.count>0);return {headers,records,stores,metrics,skipped}}
 function parseGoalsCSV(source){let rows=splitCSV(source,',');let headerIndex=rows.findIndex(r=>safeKey(r[0]||'')==='data'&&r.some(c=>/meta/i.test(String(c||''))));if(headerIndex<0){rows=splitCSV(source,';');headerIndex=rows.findIndex(r=>safeKey(r[0]||'')==='data'&&r.some(c=>/meta/i.test(String(c||''))))}if(headerIndex<0)throw Error('Não encontrei a linha de datas e metas planejadas. Use a planilha com a coluna Data e as metas de cada loja.');let cols=[];rows[headerIndex].forEach((cell,i)=>{if(i<2)return;let key=safeKey(String(cell||'').replace(/\s+/g,' '));if(!key||/atingido/.test(key)||!/\bmeta\b/.test(key))return;let store=GOAL_HEADERS[key.replace(/\s*meta$/,'').trim()];if(store)cols.push({i,store})});if(!cols.length)throw Error('Não encontrei colunas de meta planejada.');let dates={},conflicts=0;for(let r of rows.slice(headerIndex+1)){let m=String(r[0]||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(!m)continue;let iso=m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'),day={};for(let col of cols){let v=number(r[col.i]||'');if(!Number.isFinite(v)||v<=0)continue;let sk=safeKey(col.store);if(day[sk]==null)day[sk]=v;else if(Math.abs(day[sk]-v)>0.009)conflicts++}alignPartageGoalWithGilberto(day);if(Object.keys(day).length)dates[iso]=day}if(!Object.keys(dates).length)throw Error('A planilha não tem metas planejadas com data.');return {dates,conflicts}}
 function isPartageStoreKey(k){return k===PARTAGE_STORE_KEY||/^partage/.test(k)}
 function gilbertoGoalKey(bag){if(!bag)return null;for(const k of Object.keys(bag))if(/gilberto|quiosque/.test(k)&&!/partage/.test(k))return k;return null}
@@ -79,6 +89,22 @@ async function readSpreadsheetText(file){let bytes=new Uint8Array(await file.arr
 
 const $=id=>document.getElementById(id), C=$('card'), c=C.getContext('2d'), val=id=>$(id).value.trim()
 const money=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}),fmt=n=>n.toLocaleString('pt-BR',{maximumFractionDigits:2})
+function pixDisplay(raw){const s=String(raw??'').trim();if(!s)return '';if(/^R\$/i.test(s))return s;const n=number(s);return Number.isFinite(n)?money(n):'R$ '+s}
+function dangerSaleValue(v,target){return Number.isFinite(target)&&target>0&&Number.isFinite(v)&&v/target<0.15}
+function statLayout(count,margin=62,totalW=956,gap=10){const w=(totalW-gap*Math.max(0,count-1))/count;return Array.from({length:count},(_,i)=>({x:margin+i*(w+gap),w}))}
+function findGerencialCol(headers,predicates,exclude=[]){return headers.findIndex(h=>{const k=safeKey(h);if(exclude.some(ex=>ex.test(k)))return false;return predicates.some(p=>p.test(k))})}
+function storeSaleAverage(code,rr,skipImport=false){
+ if(!skipImport&&importedSaleAverages.has(code))return importedSaleAverages.get(code)
+ let sumRev=0,sumItens=0
+ for(let {a} of rr){
+  let bm=number(a[2]),ip=number(a[3],true),rev=a.length>=5?number(a[4]):NaN
+  if(!Number.isFinite(rev)||rev<=0||!Number.isFinite(bm)||bm<=0||!Number.isFinite(ip)||ip<0)continue
+  let itens=(rev/bm)*ip
+  if(itens>0){sumRev+=rev;sumItens+=itens}
+ }
+ if(sumItens>0)return Math.round(sumRev/sumItens*100)/100
+ return null
+}
 const now=new Date(), iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
 $('day').value=iso(now); $('hour').value=now.toTimeString().slice(0,5)
 let aliases={}, mockBackup=new Map(),m=0, examples=new Set(), plan, batches=[], defs=[
@@ -98,7 +124,8 @@ function inputRows(id){
 }
 function salesName(code){return code+'  /  '+(STORE_PRESETS[code]||aliases[code]||'Loja')}
 function salesCodes(){return [...new Set([...inputRows('targets'),...inputRows('people')].map(r=>r.a[0]).filter(Boolean))]}
-function pending(key,sub,error){return {key,sub,hero:'Dados incompletos',label:'Revise os dados desta loja',empty:error,items:[],foot:'Essência Studio',blocked:true,issue:error}}
+const emptySalesStats=()=>[['PIX DO CHEFE',pixDisplay(val('prize'))||'—'],['META','—'],['BM DA LOJA','—'],['VENDA MÉDIA','—']]
+function pending(key,sub,error){return {key,sub,hero:'Dados incompletos',label:'Revise os dados desta loja',empty:error,items:[],foot:'Essência Studio',blocked:true,issue:error,stats:emptySalesStats()}}
 function selectOptions(sel,options){
  let old=sel.value;sel.replaceChildren(...options.map(o=>new Option(o.sub+(o.issue?' — pendente':''),o.key)));
  if(options.some(o=>o.key===old))sel.value=old;
@@ -113,7 +140,7 @@ function rows(id,count){
 }
 const title=()=>['Parcial individual','Resultado final',...defs.map(x=>x[0])][m]
 const imports=new Map(), notices=new Map();
-let importedAverages=new Map(), autoGoals=new Map(), autoAverages=new Map(), salesImportFailure='';
+let importedAverages=new Map(), importedSaleAverages=new Map(), autoGoals=new Map(), autoAverages=new Map(), autoSaleAverages=new Map(), salesImportFailure='';
 function renderNotice(){
  $('manualSales').hidden=!salesImportFailure;
  $('notice').textContent=[...imports.values()].map(t=>t.message).concat([...notices.values()]).join(' ');
@@ -121,19 +148,20 @@ function renderNotice(){
 $('resetSales').onclick=()=>{
  if(!confirm('Limpar vendas, metas e prêmio desta sessão?'))return
  imports.clear();notices.clear();plan=null;aliases={};examples.delete(1);mockBackup.delete(1);
- importedAverages.clear();autoGoals.clear();autoAverages.clear();salesImportFailure='';
+ importedAverages.clear();importedSaleAverages.clear();autoGoals.clear();autoAverages.clear();autoSaleAverages.clear();salesImportFailure='';
  for(let id of ['csv','goals','prize','targets','people'])$(id).value=''
  renderNotice();refresh()
 }
 $('manualSales').onclick=()=>{
  if(!confirm('Descartar o Gerencial inválido? As médias calculadas automaticamente serão limpas; confira os dados manuais antes de exportar.'))return
  imports.delete('csv');notices.delete('csv');salesImportFailure='';$('csv').value='';
- importedAverages.clear();
+ importedAverages.clear();importedSaleAverages.clear();
  $('targets').value=inputRows('targets').map(({a})=>{
-  if(a.length===3&&autoAverages.has(a[0])&&number(a[2])===autoAverages.get(a[0]))a[2]='';
+  if(a.length>=3&&autoAverages.has(a[0])&&number(a[2])===autoAverages.get(a[0]))a[2]='';
+  if(a.length>=4&&autoSaleAverages.has(a[0])&&number(a[3])===autoSaleAverages.get(a[0]))a[3]='';
   return a.join(';')
  }).join('\n')
- autoAverages.clear();renderNotice();refresh()
+ autoAverages.clear();autoSaleAverages.clear();renderNotice();refresh()
 }
 function sales(){
  check(!imports.has('csv'),imports.get('csv')?.message||'Aguarde a leitura do Gerencial de Vendas.')
@@ -147,19 +175,20 @@ function sales(){
  try{
   let g=goals.filter(r=>r.a[0]===code), rr=people.filter(r=>r.a[0]===code);
   check(g.length===1,g.length?'Meta duplicada para '+sub+'.':'Informe a meta de '+sub+'.')
-  check(g[0].a.length===3||g[0].a.length===2,'Use código;meta;boleto médio em '+sub+'.')
-  let [,goal,b='']=g[0].a,planned=!examples.has(1)&&plan?.dates[val('day')]?.[safeKey(STORE_PRESETS[code]||aliases[code]||'')],target=num(goal===''&&planned?planned:goal,false,false,'a meta de '+sub)
+  check(g[0].a.length>=2&&g[0].a.length<=4,'Use código;meta;boleto médio;venda média em '+sub+'.')
+  let [,goal,b='',saleManual='']=g[0].a,planned=!examples.has(1)&&plan?.dates[val('day')]?.[safeKey(STORE_PRESETS[code]||aliases[code]||'')],target=num(goal===''&&planned?planned:goal,false,false,'a meta de '+sub)
   check(target>0,'A meta deve ser maior que zero em '+sub+'.')
   check(rr.length,'Não há registros de consultores para '+sub+' no Gerencial ou nos dados manuais.')
   let avg=b!==''?num(b,false,false,'o boleto médio de '+sub):null,avgAuto=avg==null&&!examples.has(1)&&importedAverages.has(code)
   if(avgAuto)avg=importedAverages.get(code)
   check(avg!=null,'Informe o boleto médio de '+sub+' ou importe um Gerencial com quantidade de boletos.')
+  let saleAvg=saleManual!==''?num(saleManual,false,false,'a venda média de '+sub):storeSaleAverage(code,rr,examples.has(1))
   let all=rr.map(({a,line})=>{
    check(a.length===4||a.length===5,'Confira as colunas da consultora na linha '+line+' de '+sub+'.')
    let [,name,v,ip,gmv]=a;
    check(name,'Preencha o nome da consultora na linha '+line+' de '+sub+'.')
    let eligible=gmv===undefined||number(gmv)>0
-   check(gmv===undefined||Number.isFinite(number(gmv)),'Confira o GMV de '+name+' ('+sub+').')
+   check(gmv===undefined||Number.isFinite(number(gmv)),'Confira a receita de '+name+' ('+sub+').')
    let n=titleCaseName(name).split(' ')
    return {code,eligible,name:n.length>1?n[0]+' '+n.at(-1):n[0],v:num(v,false,false,'o boleto médio de '+name+' ('+sub+')'),ip:num(ip,false,true,'os itens por boleto de '+name+' ('+sub+')')}
   })
@@ -167,12 +196,14 @@ function sales(){
   let top=a[0],tie=top&&a[1]?.v===top.v,win=top&&top.v>target
   let status=m===0?(tie&&top.v>=target?'Empate na liderança':top?.v>=target?'TOP 1  •  '+top.name:'Em busca da meta'):(win?(tie?'Empate • aguarde a validação':'Pix do Chefe  •  '+top.name):'Sem premiada hoje')
   let rank=0
+  let stats=[['PIX DO CHEFE',pixDisplay(val('prize'))],['META',money(target)],['BM DA LOJA',money(avg)],['VENDA MÉDIA',saleAvg!=null?money(saleAvg):'—']]
   return {key:code,sub,hero:status,blocked:m===1&&win&&tie,avgAuto,
-   stats:[['PIX DO CHEFE',val('prize')],['META',money(target)],['BM DA LOJA',money(avg)]],
+   stats,
    label:avg>=target?'Loja com meta atingida!':'Faltam '+money(target-avg)+' no boleto médio da loja',
    items:a.map((r,i)=>{
     if(!i||r.v!==a[i-1].v)rank=i+1
-    return [rank+'ª   '+r.name,money(r.v),fmt(100*r.v/target)+'%  ·  '+fmt(r.ip)+' itens/boleto',r.v>=target?'Meta atingida!':'Faltam '+money(target-r.v),r.v/target,rank===1&&!tie&&(m?win:r.v>=target)]
+    let crown=rank===1&&r.v>=target
+    return [rank+'ª'+(crown?' 👑':'')+'   '+r.name,money(r.v),fmt(100*r.v/target)+'%  ·  '+fmt(r.ip)+' itens/boleto',r.v>=target?'Meta atingida!':'Faltam '+money(target-r.v),r.v/target,rank===1&&!tie&&(m?win:r.v>=target),dangerSaleValue(r.v,target)]
    }),foot:m?'Parabéns pelo desempenho de hoje!':'Cada atendimento é uma nova oportunidade.'}
  }catch(e){return pending(code,sub,e.message)}
  })
@@ -329,22 +360,24 @@ function paintSeasonal(o,key){
  seasonalSpark(c,540,305,10,t.star);
  seasonalCard(62,325,956,76,18,t.heroBg,t.frame,t.shadow+'30');
  fitSeasonal(o.hero,540,363,898,43,t.heroText,'center','bold','Arial',24);
- if(hasStats)o.stats.forEach(([k,v],i)=>{
-  const x=62+i*323;
-  seasonalCard(x,421,310,112,15,t.statBg,t.statBorder,t.shadow+'28');
-  fitSeasonal(k,x+155,452,284,23,t.statLabel);
-  fitSeasonal(v,x+155,495,280,37,t.statValue)
- });
+ if(hasStats){const statY=421,statH=106,lay=statLayout(o.stats.length);o.stats.forEach(([k,v],i)=>{
+  const {x,w}=lay[i],cx=x+w/2,valW=Math.max(72,w-24),lblSize=w<200?19:21,valSize=w<200?30:34;
+  seasonalCard(x,statY,w,statH,13,t.statBg,t.statBorder,t.shadow+'28');
+  fitSeasonal(k,cx,statY+28,valW,lblSize,t.statLabel);
+  fitSeasonal(v,cx,statY+68,valW,valSize,t.statValue)
+ })}
  fitSeasonal(o.label,540,hasStats?569:455,944,30,t.sub,'center','bold','Arial',23);
  if(!items.length)fitSeasonal(o.empty||'Sem vendas positivas nesta atualização',540,dy+100,930,35,t.title);
- items.forEach(([name,v,left,right,p,hit,more],j)=>{
+ items.forEach(([name,v,left,right,p,hit,more,danger],j)=>{
   const y=dy+j*rh,hrow=rh-15;
-  seasonalCard(62,y,956,hrow,18,hit?t.highlight:t.panel,hit?t.highlightEdge:t.border,t.shadow+'24');
+  const fill=danger?'#f7c4c8':hit?t.highlight:t.panel,edge=danger?'#9b2438':hit?t.highlightEdge:t.border;
+  seasonalCard(62,y,956,hrow,18,fill,edge,t.shadow+'24');
   if(hit){box(62,y+16,6,hrow-32,3,t.highlightEdge);seasonalSpark(c,89,y+26,9,t.highlightEdge)}
-  seasonalRowName(name,100,y+47,t.panelText);
-  fitSeasonal(v,980,y+47,340,38,t.panelText,'right','bold','Arial',22);
-  fitSeasonal(left,100,y+98,495,30,t.muted,'left','bold','Arial',21);
-  fitSeasonal(right,980,y+98,375,30,t.muted,'right','bold','Arial',21);
+  const rowText=danger?'#5e121c':t.panelText,rowMuted=danger?'#7a2a32':t.muted;
+  seasonalRowName(name,100,y+47,rowText);
+  fitSeasonal(v,980,y+47,340,38,rowText,'right','bold','Arial',22);
+  fitSeasonal(left,100,y+98,495,30,rowMuted,'left','bold','Arial',21);
+  fitSeasonal(right,980,y+98,375,30,rowMuted,'right','bold','Arial',21);
   if(more)fitSeasonal(more,100,y+148,880,29,t.muted,'left','bold','Arial',20);
   if(p!=null){
    const w=880*Math.max(0,Math.min(1,p)),barY=y+hrow-24;
@@ -370,19 +403,20 @@ function paint(o){
  txt(o.sub,540,247,39,gold)
  txt(val('day').split('-').reverse().join('/')+'   •   '+val('hour'),540,295,30)
  txt(o.hero,540,367,47,ivory)
- if(o.stats)o.stats.forEach(([k,v],i)=>{
- let x=220+i*320
- box(x-152,409,304,112,16,'#711f39')
- txt(k,x,449,24,gold);txt(v,x,496,37,ivory,'center',282)})
+ if(o.stats){const statY=409,statH=106,lay=statLayout(o.stats.length,62,956,12);o.stats.forEach(([k,v],i)=>{
+ const {x,w}=lay[i],cx=x+w/2,lblSz=w<200?20:22,valSz=w<200?30:34;
+ box(x,statY,w,statH,14,'#711f39')
+ txt(k,cx,statY+26,lblSz,gold,'center',w-16);txt(v,cx,statY+72,valSz,ivory,'center',w-20)})}
  txt(o.label,540,dy-13,30,gold)
  if(!items.length)txt(o.empty||'Sem vendas positivas nesta atualização',540,dy+100,37)
- items.forEach(([name,v,left,right,p,hit,more],j)=>{
+ items.forEach(([name,v,left,right,p,hit,more,danger],j)=>{
  let y=dy+j*rh+15
- box(62,y,956,rh-17,20,hit?'#f8d999':ivory)
- txt(name,100,y+55,42,wine,'left',523)
- txt(v,980,y+55,40,wine,'right',342)
- txt(left,100,y+106,31,wine,'left',492)
- txt(right,980,y+106,31,wine,'right',374)
+ const card=danger?'#f4b4b8':hit?'#f8d999':ivory,ink=danger?'#6d1224':wine;
+ box(62,y,956,rh-17,20,card)
+ txt(name,100,y+55,42,ink,'left',523)
+ txt(v,980,y+55,40,ink,'right',342)
+ txt(left,100,y+106,31,ink,'left',492)
+ txt(right,980,y+106,31,ink,'right',374)
  if(more)txt(more,100,y+151,29,wine,'left',880)
  if(p!=null){box(100,y+rh-45,880,10,5,'#dfcdb4');box(100,y+rh-45,880*Math.min(1,p),10,5,p>=1?'#28705c':'#ae7531')}
  })
@@ -404,7 +438,7 @@ function refresh(){
  if(sel){selectOptions(sel,batches);if(batches.some(o=>o.key===old))sel.value=old;idx=Math.max(0,batches.findIndex(o=>o.key===sel.value))}
  let selected=batches[idx],blocked=batches.filter(o=>o.blocked),issues=[]
  paint(selected)
- if(m<2&&selected.avgAuto)$('salesInfo').textContent='Boleto médio de '+selected.sub+' calculado pelo Gerencial: '+selected.stats[2][1]+'.';
+ if(m<2&&selected.stats){let parts=[];if(selected.avgAuto&&selected.stats[2])parts.push('Boleto médio de '+selected.sub+' calculado pelo Gerencial: '+selected.stats[2][1]+'.');if(selected.stats[3]?.[1]&&selected.stats[3][1]!=='—')parts.push('Venda média da loja: '+selected.stats[3][1]+'.');if(parts.length)$('salesInfo').textContent=parts.join(' ')}
  $('png').disabled=!!selected.blocked
  $('zip').disabled=blocked.length>0
  if(selected.issue)issues.push(selected.issue)
@@ -458,8 +492,8 @@ $('demo').onclick=()=>{
  if(m===5||m===3){mockBackup.get(group()).push(['day',val('day')]);$('day').value='2026-12-21'}
  if(m<2){
  $('targets').value='20318;240;241,67'
- $('people').value='20318;Ana de Souza;275;3,4\n20318;Bia Lima;240;3\n20318;Lia Costa;210;2,5'
- $('prize').value='R$ 50'
+ $('people').value='20318;Ana de Souza;275;3,4;825\n20318;Bia Lima;240;3;720\n20318;Lia Costa;210;2,5;420'
+ $('prize').value='50'
  }else{$('in'+(m-2)).value=defs[m-2][2];if(m===4)$('active').value=134}
  refresh()
 }
@@ -467,30 +501,34 @@ function applyPlan(){
  if(!plan||!val('targets')||examples.has(1))return
  let bag=plan.dates[val('day')]||{},next=new Map()
  $('targets').value=inputRows('targets').map(({a})=>{
-  if(a.length!==2&&a.length!==3)return a.join(';')
-  let [k,g,b='']=a,old=autoGoals.get(k),planned=bag[safeKey(STORE_PRESETS[k]||aliases[k]||'')]
+  if(a.length<2||a.length>4)return a.join(';')
+  let [k,g,b='',sale='']=a,old=autoGoals.get(k),planned=bag[safeKey(STORE_PRESETS[k]||aliases[k]||'')]
   if(g===''||(old!=null&&number(g)===old)){
-   if(planned!=null){next.set(k,planned);return [k,planned,b].join(';')}
-   return [k,'',b].join(';')
+   if(planned!=null){next.set(k,planned);return sale?[k,planned,b,sale].join(';'):[k,planned,b].join(';')}
+   return sale?[k,'',b,sale].join(';'):[k,'',b].join(';')
   }
   return a.join(';')
  }).join('\n')
  autoGoals=next;
 }
-function mergeTargets(stores,averages){
+function mergeTargets(stores,averages,saleAverages=new Map()){
  let existing=inputRows('targets'),byCode=new Map();
  for(let {a} of existing){if(!byCode.has(a[0]))byCode.set(a[0],[]);byCode.get(a[0]).push(a)}
- let codes=[...new Set([...byCode.keys(),...stores.keys()])],next=new Map();
+ let codes=[...new Set([...byCode.keys(),...stores.keys()])],nextBm=new Map(),nextSale=new Map();
  $('targets').value=codes.flatMap(k=>{
-  let lines=byCode.get(k)||[[k,'','']];
-  if(lines.length!==1||lines[0].length<2||lines[0].length>3)return lines.map(a=>a.join(';'))
-  let [code,g,b='']=lines[0],prev=autoAverages.get(k),avg=averages.get(k);
-  if(b===''||(prev!=null&&number(b)===prev)){
-   if(avg!=null){b=avg.toFixed(2);next.set(k,Number(b))}else b='';
+  let lines=byCode.get(k)||[[k,'','','']];
+  if(lines.length!==1||lines[0].length<2||lines[0].length>4)return lines.map(a=>a.join(';'))
+  let parts=[...lines[0]];while(parts.length<4)parts.push('')
+  let [code,g,b,sale='']=parts,prevBm=autoAverages.get(k),avg=averages.get(k),prevSale=autoSaleAverages.get(k),saleAuto=saleAverages.get(k)
+  if(b===''||(prevBm!=null&&number(b)===prevBm)){
+   if(avg!=null){b=avg.toFixed(2).replace('.',',');nextBm.set(k,avg)}else b='';
   }
-  return [[code,g,b].join(';')]
+  if(sale===''||(prevSale!=null&&number(sale)===prevSale)){
+   if(saleAuto!=null){sale=saleAuto.toFixed(2).replace('.',',');nextSale.set(k,saleAuto)}else sale='';
+  }
+  return [[code,g,b,sale].filter((v,i)=>i<3||v!=='').join(';')]
  }).join('\n')
- autoAverages=next;
+ autoAverages=nextBm;autoSaleAverages=nextSale;
 }
 document.querySelector('section').addEventListener('input',e=>{
  if(e.target.id==='day'&&m!==5&&plan&&!examples.has(1))try{applyPlan()}catch{}
@@ -510,25 +548,33 @@ for(let id of ['csv','goals'])$(id).onchange=async()=>{
   let p=parseGoalsCSV(source);check(!p.conflicts,'Metas conflitantes. Confira a planilha.');plan=p
  }else{
   let {records,stores,headers}=parseCSV(source);task.storeCount=stores.size
-  let col=key=>headers.findIndex(x=>safeKey(x)===key),b=col('gmv-boleto medio'),i=col('gmv-itens por boleto'),q=col('gmv-qtd de boletos'),gm=col('gmv-gmv')
-  check(b>=0&&i>=0&&records.length,'Confira as colunas GMV-Boleto médio e GMV-Itens por boleto.')
-  let newAliases={},averages=new Map(),sum=new Map(),people=[],storeI=col('listar por lojas');
+  let col=key=>headers.findIndex(x=>safeKey(x)===key),b=col('gmv-boleto medio'),i=col('gmv-itens por boleto'),q=col('gmv-qtd de boletos')
+  let rev=findGerencialCol(headers,[/receita\s*liquida/])
+  let gm=col('gmv-gmv');if(gm<0)gm=findGerencialCol(headers,[/^gmv-gmv$/i,/(^|-)gmv$/],[/boleto/,/qtd/,/itens/,/penetracao/,/receita/])
+  if(rev<0&&gm>=0)rev=gm
+  check(b>=0&&i>=0&&records.length,'Confira as colunas GMV-Boleto médio e GMV-Itens por boleto do Gerencial.')
+  check(rev>=0,'Não encontrei Receita líquida (ou GMV) no Gerencial — necessária para venda média e ponderação.')
+  let newAliases={},averages=new Map(),saleAverages=new Map(),bmSum=new Map(),saleSum=new Map(),people=[],storeI=col('listar por lojas');
   for(let r of records){let match=r.row[storeI].match(/^(\d+)\s*-\s*(.+)$/);if(match)newAliases[r.code]=match[2]}
   for(let r of records){
-   let amount=gm>=0?number(r.row[gm]):null,quantity=q>=0?number(r.row[q]):null, bm=number(r.row[b]),ip=number(r.row[i],true);
-   // A zero-transaction row may legitimately omit averages; never replace a positive/unknown record by zero.
-   if(quantity===0&&amount===0){if(String(r.row[b]??'').trim()==='')bm=0;if(String(r.row[i]??'').trim()==='')ip=0}
-   let values=[r.code,r.name,Number.isFinite(bm)&&bm>=0?bm:r.row[b],Number.isFinite(ip)&&ip>=0?ip:r.row[i]]
-   if(gm>=0)values.push(Number.isFinite(amount)?amount:r.row[gm])
+   let receita=rev>=0?number(r.row[rev]):NaN,quantity=q>=0?number(r.row[q]):null,bm=number(r.row[b]),ip=number(r.row[i],true);
+   if((!Number.isFinite(receita)||receita<=0)&&(!Number.isFinite(bm)||bm<=0)){if(String(r.row[b]??'').trim()==='')bm=0;if(String(r.row[i]??'').trim()==='')ip=0}
+   let values=[r.code,r.name,Number.isFinite(bm)?formatCsvNumber(bm):String(r.row[b]??'').trim(),Number.isFinite(ip)?formatCsvNumber(ip,true):String(r.row[i]??'').trim()]
+   if(rev>=0)values.push(Number.isFinite(receita)?formatCsvNumber(receita):String(r.row[rev]??'').trim())
    people.push(values.join(';'))
-   if(!sum.has(r.code))sum.set(r.code,{value:0,count:0,valid:q>=0})
-   let t=sum.get(r.code)
-   if(!Number.isFinite(quantity)||quantity<0||!Number.isInteger(quantity)||!Number.isFinite(bm)||bm<0)t.valid=false
-   else {t.value+=bm*quantity;t.count+=quantity}
+   if(!bmSum.has(r.code))bmSum.set(r.code,{value:0,count:0})
+   if(!saleSum.has(r.code))saleSum.set(r.code,{value:0,count:0})
+   let t=bmSum.get(r.code),s=saleSum.get(r.code)
+   if(Number.isFinite(receita)&&receita>0&&Number.isFinite(bm)&&bm>0){
+    let tickets=Number.isFinite(quantity)&&quantity>0?quantity:receita/bm
+    if(Number.isFinite(tickets)&&tickets>0){t.value+=bm*tickets;t.count+=tickets}
+    if(Number.isFinite(ip)&&ip>=0){let itens=tickets*ip;if(itens>0){s.value+=receita;s.count+=itens}}
+   }
   }
-  for(let [k,t] of sum)if(t.valid&&t.count>0)averages.set(k,Math.round(t.value/t.count*100)/100)
-  importedAverages=averages;aliases=newAliases;
-  mergeTargets(stores,averages);$('people').value=people.join('\n');salesImportFailure='';
+  for(let [k,t] of bmSum)if(t.count>0)averages.set(k,Math.round(t.value/t.count*100)/100)
+  for(let [k,t] of saleSum)if(t.count>0)saleAverages.set(k,Math.round(t.value/t.count*100)/100)
+  importedAverages=averages;importedSaleAverages=saleAverages;aliases=newAliases;
+  mergeTargets(stores,averages,saleAverages);$('people').value=people.join('\n');salesImportFailure='';
   examples.delete(1)
  }
  applyPlan();imports.delete(id)
