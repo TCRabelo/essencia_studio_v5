@@ -22,7 +22,7 @@
 <div id=sales><h3>Grupo de cada loja</h3><button class=alt id=copyClassic hidden>Usar arquivos do Studio clássico</button><label for=csv>Gerencial de Vendas · CSV</label><input id=csv type=file accept=".csv"><label for=goals>Metas planejadas · CSV opcional</label><input type=file id=goals accept=".csv"><p id=notice role=alert></p><button class=alt id=resetSales>Limpar dados de vendas e metas</button><button class=alt id=manualSales hidden>Descartar arquivo inválido e usar dados manuais</button>
 <label for=shop>Loja da prévia</label><select id=shop></select><p id=salesInfo aria-live="polite"></p>
 <label for=prize>Pix do Chefe · prêmio do dia</label><input id=prize placeholder="Ex. 50" inputmode="decimal">
-<label for=targets>Código da loja, meta BM, boleto médio e meta de receita</label><textarea id=targets rows=3 placeholder="20318;240,00;237,50;12000,00"></textarea><p>Uma linha por loja: código;meta do BM;boleto médio da loja;meta de receita (opcional). O Gerencial preenche o BM da loja; a meta de receita é informada por você. A planilha de metas opcional completa a meta do BM e segue o vínculo Partage com Gilberto.</p>
+<label for=targets>Código da loja, meta BM, boleto médio e meta de receita</label><textarea id=targets rows=3 placeholder="20318;320;223,40;47213,17"></textarea><p>Uma linha por loja: <strong>código;meta BM;boleto médio;meta de receita</strong> (4 colunas). Opcional: <strong>código;meta BM;boleto;receita atual;meta de receita</strong> (5 colunas — a receita do card vem do Gerencial; a 4ª coluna é só referência). Import preenche o BM. Use vírgula nos decimais (ex. 62336,32).</p>
 <label for=people>Código, nome, boleto médio, itens/boleto e receita líquida</label><textarea id=people rows=6 placeholder="20318;Maria Silva;245,50;3,1"></textarea><p>Use ponto e vírgula ou cole do Excel. O ranking exclui boletos médios zerados e GMV não positivo quando informado. Atingir a meta dá destaque. O Pix exige superar a meta, sem empate na liderança.</p></div>
 <p>Use 23.000 ou 23.000,00 para vinte e três mil reais. Para NPS e itens por boleto, o ponto ou a vírgula separa os decimais.</p><div id=other></div><button id=demo class=alt>Carregar exemplo fictício</button><p id=error role=alert></p><button id=png>Baixar PNG</button><button id=zip class=alt>Baixar todas as lojas em ZIP</button>
 <p>O Gerencial de Vendas alimenta Parcial individual e Resultado final. Os modos CVI e Gestores exigem os dados específicos descritos em cada formulário. Os dados ficam nesta aba e são descartados ao fechar. Os exemplos geram artes marcadas para teste.</p></section><aside><canvas width=1080 height=1350 id=card></canvas></aside></main>
@@ -93,6 +93,13 @@ function pixDisplay(raw){const s=String(raw??'').trim();if(!s)return '';if(/^R\$
 function dangerSaleValue(v,target){return Number.isFinite(target)&&target>0&&Number.isFinite(v)&&v/target<0.15}
 function statLayout(count,margin=62,totalW=956,gap=10){const w=(totalW-gap*Math.max(0,count-1))/count;return Array.from({length:count},(_,i)=>({x:margin+i*(w+gap),w}))}
 function findGerencialCol(headers,predicates,exclude=[]){return headers.findIndex(h=>{const k=safeKey(h);if(exclude.some(ex=>ex.test(k)))return false;return predicates.some(p=>p.test(k))})}
+function parseTargetFields(parts,sub){
+ check(parts.length>=2&&parts.length<=5,'Use código;meta BM;boleto médio;meta de receita (ou com receita atual antes da meta) em '+sub+'.')
+ let goal=parts[1],b=parts[2]??'',revenueGoal=''
+ if(parts.length===5)revenueGoal=parts[4]??''
+ else if(parts.length===4)revenueGoal=parts[3]??''
+ return {goal,b,revenueGoal}
+}
 function storeTotalRevenue(code,rr,skipImport=false){
  if(!skipImport&&importedStoreRevenue.has(code))return importedStoreRevenue.get(code)
  let sum=0,any=false
@@ -171,8 +178,7 @@ function sales(){
  try{
   let g=goals.filter(r=>r.a[0]===code), rr=people.filter(r=>r.a[0]===code);
   check(g.length===1,g.length?'Meta duplicada para '+sub+'.':'Informe a meta de '+sub+'.')
-  check(g[0].a.length>=2&&g[0].a.length<=4,'Use código;meta BM;boleto médio;meta de receita em '+sub+'.')
-  let parts=g[0].a,goal=parts[1],b=parts[2]??'',revenueGoal=parts[3]??'',planned=!examples.has(1)&&plan?.dates[val('day')]?.[safeKey(STORE_PRESETS[code]||aliases[code]||'')],target=num(goal===''&&planned?planned:goal,false,false,'a meta de BM de '+sub)
+  let {goal,b,revenueGoal}=parseTargetFields(g[0].a,sub),planned=!examples.has(1)&&plan?.dates[val('day')]?.[safeKey(STORE_PRESETS[code]||aliases[code]||'')],target=num(goal===''&&planned?planned:goal,false,false,'a meta de BM de '+sub)
   check(target>0,'A meta deve ser maior que zero em '+sub+'.')
   check(rr.length,'Não há registros de consultores para '+sub+' no Gerencial ou nos dados manuais.')
   let avg=b!==''?num(b,false,false,'o boleto médio de '+sub):null,avgAuto=avg==null&&!examples.has(1)&&importedAverages.has(code)
@@ -183,8 +189,9 @@ function sales(){
    check(a.length===4||a.length===5,'Confira as colunas da consultora na linha '+line+' de '+sub+'.')
    let [,name,v,ip,gmv]=a;
    check(name,'Preencha o nome da consultora na linha '+line+' de '+sub+'.')
-   let eligible=gmv===undefined||number(gmv)>0
-   check(gmv===undefined||Number.isFinite(number(gmv)),'Confira a receita de '+name+' ('+sub+').')
+   let rev=gmv===undefined?undefined:number(gmv)
+   let eligible=gmv===undefined||rev>0
+   check(gmv===undefined||Number.isFinite(rev),'Confira a receita de '+name+' ('+sub+').')
    let n=titleCaseName(name).split(' ')
    return {code,eligible,name:n.length>1?n[0]+' '+n.at(-1):n[0],v:num(v,false,false,'o boleto médio de '+name+' ('+sub+')'),ip:num(ip,false,true,'os itens por boleto de '+name+' ('+sub+')')}
   })
@@ -499,11 +506,11 @@ function applyPlan(){
  if(!plan||!val('targets')||examples.has(1))return
  let bag=plan.dates[val('day')]||{},next=new Map()
  $('targets').value=inputRows('targets').map(({a})=>{
-  if(a.length<2||a.length>4)return a.join(';')
-  let [k,g,b='',revGoal='']=a,old=autoGoals.get(k),planned=bag[safeKey(STORE_PRESETS[k]||aliases[k]||'')]
+  if(a.length<2||a.length>5)return a.join(';')
+  let k=a[0],g=a[1],b=a[2]??'',revGoal=a.length===5?a[4]:a.length===4?a[3]:'',old=autoGoals.get(k),planned=bag[safeKey(STORE_PRESETS[k]||aliases[k]||'')]
   if(g===''||(old!=null&&number(g)===old)){
-   if(planned!=null){next.set(k,planned);return revGoal?[k,planned,b,revGoal].join(';'):[k,planned,b].join(';')}
-   return revGoal?[k,'',b,revGoal].join(';'):[k,'',b].join(';')
+   if(planned!=null){next.set(k,planned);if(a.length===5)return [k,planned,b,a[3],revGoal].filter((v,i)=>i<4||v!=='').join(';');return revGoal?[k,planned,b,revGoal].join(';'):[k,planned,b].join(';')}
+   return a.join(';')
   }
   return a.join(';')
  }).join('\n')
@@ -515,12 +522,13 @@ function mergeTargets(stores,averages){
  let codes=[...new Set([...byCode.keys(),...stores.keys()])],nextBm=new Map();
  $('targets').value=codes.flatMap(k=>{
   let lines=byCode.get(k)||[[k,'','','']];
-  if(lines.length!==1||lines[0].length<2||lines[0].length>4)return lines.map(a=>a.join(';'))
-  let parts=[...lines[0]];while(parts.length<4)parts.push('')
-  let [code,g,b,revGoal='']=parts,prevBm=autoAverages.get(k),avg=averages.get(k)
+  if(lines.length!==1||lines[0].length<2||lines[0].length>5)return lines.map(a=>a.join(';'))
+  let orig=lines[0].length,parts=[...lines[0]],prevBm=autoAverages.get(k),avg=averages.get(k)
+  let code=parts[0],g=parts[1]??'',b=parts[2]??'',revNow=orig>=5?parts[3]??'':'',revGoal=orig>=4?(orig>=5?parts[4]:parts[3])??'':''
   if(b===''||(prevBm!=null&&number(b)===prevBm)){
    if(avg!=null){b=avg.toFixed(2).replace('.',',');nextBm.set(k,avg)}else b='';
   }
+  if(orig>=5)return [[code,g,b,revNow,revGoal].filter((v,i)=>i<4||v!=='').join(';')]
   return [[code,g,b,revGoal].filter((v,i)=>i<3||v!=='').join(';')]
  }).join('\n')
  autoAverages=nextBm;
